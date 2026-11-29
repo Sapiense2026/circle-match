@@ -3,6 +3,7 @@ import json
 import subprocess
 import sys
 import unittest
+from venue_review_test_helpers import later_first_prices
 from urllib.parse import urlencode
 
 import record_venue_fee_review_20261123 as review
@@ -20,7 +21,7 @@ class November23VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(review.reviewed_fees()), 1)
         self.assertEqual(len(self.policies), 22)
         self.assertEqual(len(self.rows), 1206)
-        later = [r for r in self.rows.values() if r.get('fee_checked_at', '') > review.CHECKED]
+        later = later_first_prices(self.rows.values(), review.CHECKED)
         unpriced = [r for r in self.rows.values() if not review.has_price(r)]
         self.assertEqual(len(unpriced) + len(later), 83)
         self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unpriced + later), 72)

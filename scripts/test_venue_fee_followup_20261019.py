@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from venue_review_test_helpers import later_first_prices
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'outputs'))
@@ -36,8 +37,7 @@ class OfficialVenueReviewTests(unittest.TestCase):
             self.assertTrue(all(p['amount'] >= 0 and p['conditions'] and p['source_url'].startswith('https://')
                                 for p in row['fee_options']))
         self.assertEqual(len(self.rows), 1206)
-        later_priced = sum(has_price(r) and r.get('fee_checked_at', '') > '2026-10-19'
-                           for r in self.rows.values())
+        later_priced = len(later_first_prices(self.rows.values(), '2026-10-19'))
         later_closures = sum(not has_price(r) and r['availability_status'] == 'SUSPENDED'
                              and r['checked_at'] > '2026-10-19' for r in self.rows.values())
         self.assertEqual(sum(has_price(r) for r in self.rows.values()) - later_priced, 710)

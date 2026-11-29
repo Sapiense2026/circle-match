@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from venue_review_test_helpers import later_first_prices
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,7 +36,7 @@ class October22VenueReviewTests(unittest.TestCase):
         for entry in review.reviewed_policies():
             self.assertEqual(self.rows[entry['id']]['cancellation'], entry)
         self.assertEqual(len(self.rows), 1206)
-        later = sum(has_price(r) and r.get('fee_checked_at', '') > review.CHECKED for r in self.rows.values())
+        later = len(later_first_prices(self.rows.values(), review.CHECKED))
         self.assertEqual(sum(has_price(r) for r in self.rows.values()) - later, 749)
         self.assertEqual(sum(not has_price(r) for r in self.rows.values()) + later, 457)
 

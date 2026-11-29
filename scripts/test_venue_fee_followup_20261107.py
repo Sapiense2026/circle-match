@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from venue_review_test_helpers import later_first_prices
 from unittest.mock import patch
 from urllib.parse import urlencode
 
@@ -26,7 +27,7 @@ class November7VenueReviewTests(unittest.TestCase):
     def test_exact_inventory_sources_and_saved_data(self):
         self.assertEqual(len(set(review.REVIEWED_IDS)), 24)
         self.assertEqual(len(self.rows), 1206)
-        later = [r for r in self.rows.values() if has_price(r) and r.get('fee_checked_at', '') > review.CHECKED]
+        later = later_first_prices(self.rows.values(), review.CHECKED)
         self.assertEqual(sum(has_price(r) for r in self.rows.values()) - len(later), 958)
         self.assertEqual(sum(not has_price(r) for r in self.rows.values()) + len(later), 248)
         active = sum(not has_price(r) and r['availability_status'] != 'SUSPENDED' for r in self.rows.values())

@@ -109,3 +109,9 @@ def assert_historical_hold(test, row):
     else:
         test.assertFalse(has_price(row))
         test.assertEqual(row['fee_ranges'], [])
+
+
+def later_first_prices(rows, checked_at):
+    """Count new coverage, not detailed tariffs on an already priced legacy record."""
+    return [row for row in rows if row.get('price_from') is None and row.get('fee_options')
+            and row.get('fee_checked_at', '') > checked_at]

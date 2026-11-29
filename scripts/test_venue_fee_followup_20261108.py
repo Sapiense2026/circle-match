@@ -4,6 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 import unittest
+from venue_review_test_helpers import later_first_prices
 from urllib.parse import urlencode
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -25,7 +26,7 @@ class November8VenueReviewTests(unittest.TestCase):
     def test_scope_and_saved_data(self):
         self.assertEqual(len(set(review.REVIEWED_IDS)), 25)
         self.assertEqual(len(self.rows), 1206)
-        later = sum(has_price(r) and r.get('fee_checked_at', '') > review.CHECKED for r in self.rows.values())
+        later = len(later_first_prices(self.rows.values(), review.CHECKED))
         self.assertEqual(sum(not has_price(r) for r in self.rows.values()) + later, 228)
         self.assertEqual(len(review.reviewed_fees()), 20)
         self.assertEqual(len(review.reviewed_policies()), 10)

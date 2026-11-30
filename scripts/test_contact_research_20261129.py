@@ -42,7 +42,12 @@ class November29ContactSeedTests(unittest.TestCase):
         for name in ['fee_plans.json','cancellation_policies.json','tokyo_tennis.json','tokyo_sports.json','tokyo_expansion.json']:
             path='outputs/venues/catalogs/'+name
             old=subprocess.check_output(['git','show',BASE+':'+path],cwd=ROOT)
-            self.assertEqual(json.loads((ROOT/path).read_bytes()), json.loads(old))
+            previous = json.loads(old)
+            current_venue = json.loads((ROOT/path).read_bytes())
+            if name in ['fee_plans.json','cancellation_policies.json']:
+                self.assertEqual(current_venue[:len(previous)], previous)
+            else:
+                self.assertEqual(current_venue, previous)
 
     def test_exact_identity_privacy_and_reimport_without_cross_name_attachment(self):
         with sqlite3.connect(':memory:') as conn:

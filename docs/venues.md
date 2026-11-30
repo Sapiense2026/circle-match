@@ -218,3 +218,11 @@ tariffs and ten cancellation/weather policies bring the unchanged 1,206-record
 catalog to 978 priced and 228 unpriced (217 active unpriced). Gym area,
 duration, residency, age and lighting remain separate. Four free rates are
 explicitly confirmed by the municipalities; five amounts remain unknown.
+
+The [2026-11-30 review](venue-fee-followup-2026-11-30.md) checks 26 existing
+records and adds 18 structured tariff sets: 17 legacy-price refinements and
+one newly priced venue (Tanashi Yunan). Seven cancellation records are added.
+The unchanged 1,206-record catalog has 1,125 priced and 81 unpriced (70 active
+unpriced). Rooms, court areas, durations, residency, lighting and seasonal
+conditions remain qualified. Existing catalogs, IDs, booking URLs, reviews
+and all 496 current public-contact records are preserved.

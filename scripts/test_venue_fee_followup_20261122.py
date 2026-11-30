@@ -3,7 +3,7 @@ import json
 import subprocess
 import sys
 import unittest
-from venue_review_test_helpers import later_first_prices
+from venue_review_test_helpers import later_first_prices, assert_historical_hold
 from urllib.parse import urlencode
 
 import record_venue_fee_review_20261122 as review
@@ -31,7 +31,7 @@ class November22VenueReviewTests(unittest.TestCase):
             self.assertEqual(self.rows[fee['id']]['fee_options'], fee['fee_options'])
             self.assertEqual(self.rows[fee['id']]['fee_checked_at'], review.CHECKED)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
             self.assertIsNone(self.rows[ident]['price_per_hour'])
 
     def test_hall_rooms_durations_and_arts_discount_are_not_combined(self):

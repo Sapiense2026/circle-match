@@ -3,7 +3,7 @@ import json
 import subprocess
 import sys
 import unittest
-from venue_review_test_helpers import later_first_prices
+from venue_review_test_helpers import later_first_prices, assert_historical_hold
 from urllib.parse import urlencode
 
 import record_venue_fee_review_20261124 as review
@@ -27,7 +27,7 @@ class November24VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(unpriced) + len(later), 82)
         self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unpriced + later), 71)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
             self.assertIsNone(self.rows[ident]['price_per_hour'])
         for item in review.reviewed_policies():
             self.assertEqual(self.rows[item['id']]['cancellation'], item)

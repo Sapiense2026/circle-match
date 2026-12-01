@@ -226,3 +226,12 @@ The unchanged 1,206-record catalog has 1,125 priced and 81 unpriced (70 active
 unpriced). Rooms, court areas, durations, residency, lighting and seasonal
 conditions remain qualified. Existing catalogs, IDs, booking URLs, reviews
 and all 496 current public-contact records are preserved.
+
+The [2026-12-01 review](venue-fee-followup-2026-12-01.md) checks 27 existing
+records, adding 17 structured refinements of already-priced fields/courts
+and 15 conditional cancellation/refund records. No newly priced venue:
+the unchanged 1,206 records remain 1,125 priced / 81 unpriced (70 active
+unpriced). Residency, team eligibility, duration, area and extra lighting
+are kept separate. Conflicting Nerima cancellation guides are disclosed
+rather than arbitrarily resolved. Original catalogs, IDs, booking URLs,
+earlier reviews and public-contact data remain unchanged.

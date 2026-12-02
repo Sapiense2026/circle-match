@@ -235,3 +235,12 @@ unpriced). Residency, team eligibility, duration, area and extra lighting
 are kept separate. Conflicting Nerima cancellation guides are disclosed
 rather than arbitrarily resolved. Original catalogs, IDs, booking URLs,
 earlier reviews and public-contact data remain unchanged.
+
+The [2026-12-02 review](venue-fee-followup-2026-12-02.md) checks 26 existing
+facilities, adding 17 legacy-tariff refinements and 16 conditional cancellation
+records; seven Nerima gym tariffs are rechecked without replacement. No new
+first-price coverage: 1,206 total / 1,125 priced / 81 unpriced (70 active).
+Separate areas, durations, residency, lighting and weather refunds remain
+explicit. Narahara excludes outside-city registrants despite the general
+double-price table. Original catalogs, IDs, booking URLs, prior reviews
+and all existing public-contact data are preserved.

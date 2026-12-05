@@ -71,7 +71,10 @@ class October22VenueReviewTests(unittest.TestCase):
         self.assertEqual(self.ranges(review.CHOFU[4]), {'大体育室半面・2時間45分': (3500, 3500),
                                                       '大体育室3分の1面・2時間45分': (2300, 2300)})
         self.assertIn('屋内体育館へ自動適用せず', self.rows[review.CHOFU[3]]['cancellation']['summary'])
-        self.assertIsNone(self.rows[review.CHOFU[4]]['cancellation'])
+        policy = self.rows[review.CHOFU[4]]['cancellation']
+        self.assertEqual(policy['source_url'], 'https://www.city.chofu.lg.jp/documents/2475/dantai.pdf')
+        self.assertIn('大・小体育室と会議室', policy['summary'])
+        self.assertIn('事前取消の締切・取消料の金額・還付条件はこの資料では未確認', policy['summary'])
 
     def test_minamidaira_areas_durations_and_outside_multiplier(self):
         self.assertEqual(self.ranges(review.HINO[0]), {

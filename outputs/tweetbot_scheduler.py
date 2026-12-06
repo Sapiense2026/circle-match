@@ -10,7 +10,7 @@ import requests
 
 JST = timezone(timedelta(hours=9))
 TIMES = ("07:30", "08:30", "12:10", "13:10", "21:15", "22:15")
-DISPATCH_URL = "https://api.github.com/repos/yuumaokamori015710-droid/tweet-bot/actions/workflows/growth.yml/dispatches"
+DISPATCH_URL = "https://api.github.com/repos/Sapiense2026/tweet-bot/actions/workflows/growth.yml/dispatches"
 ROOT = Path("/var/data/tweet-bot/scheduler")
 _thread = None
 _start_lock = threading.Lock()

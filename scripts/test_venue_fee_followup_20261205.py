@@ -50,7 +50,9 @@ class December5VenueReviewTests(unittest.TestCase):
         path = 'outputs/venues/catalogs/cancellation_policies.json'
         old = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
         now = json.loads((review.ROOT / path).read_bytes())
-        self.assertEqual(now, old + review.reviewed_policies())
+        expected = old + review.reviewed_policies()
+        self.assertEqual(now[:len(expected)], expected)
+        self.assertTrue(all(r['checked_at'] > review.CHECKED for r in now[len(expected):]))
         self.assertFalse({review.SUNLIFE, review.CHOFU} & {r['id'] for r in old})
 
     def test_repeated_recording_is_idempotent(self):

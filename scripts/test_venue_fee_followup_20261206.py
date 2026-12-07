@@ -84,7 +84,7 @@ class December6VenueHttpTests(IsolatedAppHttpCase):
         rows = {r['id']: r for r in review.get_catalog()['courts']}
         for policy in review.reviewed_policies():
             with self.subTest(ident=policy['id']):
-                status, body, _ = self.request('/venues?' + urlencode({'v_q': rows[policy['id']]['name']}))
+                status, body, _ = self.request('/venues?' + urlencode({'v_q': rows[policy['id']]['name'], 'v_show_suspended': '1'}))
                 self.assertEqual(status, 200)
                 self.assertIn(policy['source_url'], body.decode())
                 self.assertIn(review.CHECKED, body.decode())
@@ -93,7 +93,7 @@ class December6VenueHttpTests(IsolatedAppHttpCase):
         rows = {r['id']: r for r in review.get_catalog()['courts']}
         for policy in review.reviewed_policies():
             old = rows[policy['id']]
-            status, body, _ = self.request('/api/venues?' + urlencode({'view': 'page', 'v_q': old['name'], 'limit': 5}))
+            status, body, _ = self.request('/api/venues?' + urlencode({'view': 'page', 'v_q': old['name'], 'limit': 5, 'v_show_suspended': '1'}))
             self.assertEqual(status, 200)
             data = json.loads(body)['courts']
             self.assertLessEqual(len(data), 5)

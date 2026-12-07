@@ -92,8 +92,14 @@ class OfficialVenueReviewTests(unittest.TestCase):
         self.assertEqual(self.ranges(review.YASHIO), {'スポーツ室・3時間15分': (4700, 5600)})
         self.assertIn('八潮5-10-27', self.rows[review.YASHIO]['fee_note'])
         self.assertIn('木・金・土', self.rows[review.YASHIO]['fee_note'])
-        for ident in [review.HIGASHI, review.TSUKIJI, review.ARIAKE, review.YASHIO]:
+        for ident in [review.HIGASHI, review.ARIAKE, review.YASHIO]:
             self.assertIsNone(self.rows[ident]['cancellation'])
+        policy = self.rows[review.TSUKIJI]['cancellation']
+        self.assertEqual(policy['checked_at'], '2026-12-07')
+        self.assertEqual(policy['source_url'], 'https://chuo-shakyo.jp/wp-content/uploads/ippan_tebiki.pdf')
+        self.assertIn('一般登録団体', policy['summary'])
+        self.assertIn('一律適用しません', policy['summary'])
+        self.assertIn('屋内の天候免除は本資料では未確認', policy['summary'])
 
     def test_shiba_yoyogi_edogawa_right_sport_and_source_revision(self):
         self.assertEqual(self.ranges(review.SHIBA), {'フットサルコート1面・2時間': (2600, 2600)})

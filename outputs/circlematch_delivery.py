@@ -139,6 +139,29 @@ def crawler_kind(user_agent):
     return family if family in {'browser', 'script'} else 'other'
 
 
+def host_group(host_header):
+    """Only fixed labels leave this function; never log the raw Host value."""
+    if not isinstance(host_header, str):
+        return 'other'
+    authority = host_header.strip().lower()
+    if (not authority or any(char in authority for char in '/?#@')
+            or any(char.isspace() for char in authority)):
+        return 'other'
+    try:
+        parsed = urlsplit('//' + authority)
+        port = parsed.port
+        if port is not None and not 1 <= port <= 65535:
+            return 'other'
+        hostname = parsed.hostname
+    except ValueError:
+        return 'other'
+    if hostname in {'circle-match.jp', 'www.circle-match.jp'}:
+        return 'custom-domain'
+    if hostname == 'circle-match.onrender.com':
+        return 'default-onrender'
+    return 'other'
+
+
 class DeliveryStats:
     def __init__(self, interval=60, clock=time.monotonic, emit=None):
         self.interval, self.clock = interval, clock
@@ -148,14 +171,14 @@ class DeliveryStats:
         self.rows = defaultdict(lambda: [0, 0])
 
     def record(self, path, status, size, user_agent, decision='not_target',
-               encoding='identity', limit='none'):
+               encoding='identity', limit='none', host=''):
         # Keep the original four-argument API, and never copy arbitrary labels.
         decision = decision if decision in GUARD_DECISIONS else 'not_target'
         encoding = encoding if encoding in DELIVERY_ENCODINGS else 'other'
         limit = limit if limit in LIMIT_REASONS else 'none'
         with self.lock:
             key = (route_group(path), int(status), client_group(user_agent),
-                   crawler_kind(user_agent), decision, encoding, limit)
+                   crawler_kind(user_agent), decision, encoding, limit, host_group(host))
             self.rows[key][0] += 1
             self.rows[key][1] += max(0, int(size))
             if self.clock() - self.since < self.interval:
@@ -164,7 +187,7 @@ class DeliveryStats:
                       'rows': [{'route': key[0], 'status': key[1], 'client': key[2],
                                 'requests': value[0], 'body_bytes': value[1],
                                 'crawler': key[3], 'guard': key[4],
-                                'encoding': key[5], 'limit': key[6]}
+                                'encoding': key[5], 'limit': key[6], 'host': key[7]}
                                for key, value in sorted(self.rows.items())]}
             self.rows.clear()
             self.since = self.clock()
@@ -305,7 +328,7 @@ class DeliveryMixin:
                     STATS.record(getattr(self, 'path', ''), self._delivery_status,
                                  self._delivery_bytes, self.headers.get('User-Agent', ''),
                                  decision=self._delivery_guard, encoding=self._delivery_encoding,
-                                 limit=self._delivery_limit)
+                                 limit=self._delivery_limit, host=self.headers.get('Host', ''))
                 except Exception:
                     pass
 
@@ -358,8 +381,10 @@ class DeliveryMixin:
                               True, self.headers.get('CF-Connecting-IP', ''))
 
     def public_crawler_allowed(self):
-        limited_path = (public_document(self.path)
-                        or urlsplit(self.path).path in CRAWLER_ENTRY_PAGES | CRAWLER_PUBLIC_CATALOGS)
+        path = urlsplit(self.path).path
+        public_asset = path.startswith('/assets/')
+        limited_path = (public_document(self.path) or public_asset
+                        or path in CRAWLER_ENTRY_PAGES | CRAWLER_PUBLIC_CATALOGS)
         if (getattr(self, 'command', 'GET') != 'GET'
                 or not os.environ.get('RENDER') or not limited_path):
             self._delivery_guard = 'not_target'
@@ -372,6 +397,13 @@ class DeliveryMixin:
             return True
         agent = self.headers.get('User-Agent', '')
         family, kind = client_group(agent), crawler_kind(agent)
+        # Assets previously had no crawler guard. Extend only the automated
+        # pools; user fetches/previews and ordinary traffic keep that behavior.
+        if public_asset and kind not in {
+                'openai-training', 'meta-training', 'meta-ads', 'seo-crawl',
+                'generic-crawl', 'openai-search', 'meta-search'}:
+            self._delivery_guard = 'not_target'
+            return True
         if kind == 'search':
             # These three search families were already exempt before this change.
             self._delivery_guard = 'protected_search'
@@ -434,3 +466,5 @@ class DeliveryMixin:
             return True
         self.send_rate_limit('catalog_rate_limit', 2)
         return False
+
+

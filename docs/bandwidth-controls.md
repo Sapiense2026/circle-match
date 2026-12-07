@@ -234,3 +234,40 @@ requests, Google/AdSense/Bing/Apple and every authentication API, OAuth callback
 POST, event/application/payment route bypass this crawler guard. Robots rules
 also discourage indexing these two non-content screens. This is neither a human
 login throttle nor a change to login eligibility, sessions or form submission.
+
+## Automated crawler assets and fixed host diagnostics (2026-12-07)
+
+The automated training/ads/SEO/generic pool and the OpenAI/Meta search pool now
+also include explicit public GET paths below `/assets/`. A PNG, WebP, CSS or JS
+response therefore consumes the same existing purpose/family and UTC-day budget
+as that crawler's public HTML and venue JSON. Asset URL/query changes do not mint
+a fresh budget. Binary data is not recompressed; existing ETags, 304 responses,
+content types and public cache behavior remain intact.
+
+This asset extension does not add a new restriction to ordinary browsers,
+Google/Bing/Apple, ChatGPT-User, Meta user fetches, SNS link previews, service
+checks or Cookie/Authorization-bearing requests. In particular, a preview whose
+existing public-HTML family allowance is exhausted can still fetch its image,
+as before. Private, authentication, payment, webhook and non-GET paths do not
+enter this extension. The existing HTML family ceiling for user fetches and
+previews remains in place.
+
+Daily counters are still process-local, reset on restart, count response body
+bytes after writes, and can cross the threshold by responses already in flight.
+They exclude headers and are not a durable provider billing cap or a guarantee
+of staying inside a monthly allowance. Real browser/user-fetch traffic remains.
+
+Delivery summaries additionally include a fixed `host` label derived from the
+request Host header after lowercasing and removing a valid optional port:
+`custom-domain` for exactly circle-match.jp or www.circle-match.jp,
+`default-onrender` for exactly circle-match.onrender.com, otherwise `other`.
+Malformed authorities, userinfo, path/query/fragment and invalid ports map to
+`other`. No raw Host is recorded. The label measures the declared request host;
+it is not proof that a request traversed a CDN. Existing four-argument
+DeliveryStats.record callers remain compatible, with host defaulting to other.
+
+Focused checks: `python -m unittest discover -s scripts -p test_crawler_assets.py`.
+The asset suite verifies a 732,294-byte PNG consumes the common budget, the next
+public HTML is rejected when exhausted, conditional 304 adds zero body bytes,
+user previews keep asset access, and arbitrary hosts/queries do not enter logs.
+

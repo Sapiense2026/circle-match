@@ -1,5 +1,57 @@
 # Public Delivery Cost Controls
 
+## December 7, 2026: crawler budgets and reusable CSS
+
+The earlier 20/minute family ceiling still admitted costly repeated HTML.
+Self-declared OpenAI and Meta purposes are now distinguished without retaining
+raw user agents. Automated training, advertising and SEO/generic crawling share
+a process-local UTC-day allowance of 120 admissions or 2 MiB of response bodies,
+with a 2/minute token bucket per declared family. OpenAI/Meta search crawlers
+share a separate 600-admission or 20 MiB daily allowance and 2/minute buckets.
+The legacy aggregate 20/minute family ceiling also remains. User-initiated
+fetches and social previews retain that legacy ceiling; Google/Bing/Apple
+search, ordinary browsers and existing credential/private/payment boundaries
+keep their previous behavior. Public venue catalog GETs also enter the crawler
+guard, in addition to their existing address-based catalog limits.
+
+Daily counters reset on process restart. In-flight responses can cross a body
+threshold; headers and rejected responses are outside that allowance. These
+controls are not a durable monthly bandwidth or spending cap. User-agent labels
+are self-declared hints, not verified operator identities.
+
+Delivery summaries additionally contain only fixed crawler-purpose, guard,
+encoding and limit-reason labels. No raw header, address, query or credential
+is added to logs. These labels distinguish cookie/authorization bypasses and
+uncompressed responses before attributing future traffic to a particular bot.
+
+The unchanged event-shell CSS is now served once from a SHA-256 content-addressed
+public stylesheet, with gzip, representation-specific ETag and a one-year TTL.
+Its order and placement in the document are preserved. Subsequent navigations
+can reuse it instead of retransmitting 32,673 bytes inside every HTML response.
+On a seeded local venue page this removed 6,528 gzip bytes; the first HTML plus
+stylesheet transfer was 347 bytes larger. This is a repeat-view optimization,
+not a claim of equivalent billed savings. Future CSS releases must preserve
+previous hashed assets while older HTML can still refer to them.
+
+Cloudflare Free CDN setup for the existing custom domain is tracked separately.
+Only cookie-free and authorization-free public GET allowlisted paths are
+eligible, with full query keys and origin cache-control respected. All other
+requests, especially profiles, authentication and payments, bypass caching.
+The pending zone and saved rules do not reduce traffic until authoritative DNS
+is safely migrated and actual cache HIT/bypass behavior is verified. Render's
+own optional edge cache still counts outbound bandwidth. No paid CDN product,
+new host, project recreation, data migration or Render cancellation is included.
+
+Target at most 140 MiB/day workspace-wide as an operating margin below a 5 GiB
+monthly allowance; compare actual Render metrics, not application body bytes.
+Already-metered traffic cannot be undone, so December is already over the free
+allowance. This release reduces additional traffic and supports the next month's
+target; it cannot guarantee a free month or erase accrued overage.
+
+Focused checks: `test_crawler_policy.py`, `test_delivery*.py`,
+`test_event_stylesheet.py`, plus account navigation, login security, admin access
+and fake online-payment regressions. No production payment or email is sent.
+
 ## Scope
 
 Public venue catalogs, public assets and strictly cookie-free public listing

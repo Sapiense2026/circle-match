@@ -1282,7 +1282,7 @@ EVENT_BASE_CSS = """
 def event_shell(title, body, script=""):
     page = f"""<!doctype html>
 <html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)} | __SITE_NAME__</title><style>{EVENT_BASE_CSS}{EVENT_UX_CSS}</style></head><body class="cm-club">
+<title>{html.escape(title)} | __SITE_NAME__</title><link rel="stylesheet" href="{EVENT_STYLESHEET_PATH}"></head><body class="cm-club">
 <header class="site-header"><div class="site-nav"><a class="brand" href="/">__SITE_NAME__</a><nav class="main-nav"><a class="tab-link __EVENT_TAB__" href="__EVENT_TAB_URL__">大会・イベント</a><a class="tab-link db-label __DB_TAB__" href="__DB_TAB_URL__">サークルDB</a><a id="accountLink" class="account" href="/signin?return_to=/mypage">ログイン</a></nav></div></header>
 <main class="container">{body}</main>{support_ui.footer(SITE_NAME, CONTACT_EMAIL)}{script}</body></html>"""
     return with_adsense(page).replace("__SITE_NAME__", SITE_NAME)
@@ -1388,6 +1388,10 @@ input::-webkit-date-and-time-value{min-width:0;text-align:left}
 .field.dual-individual{grid-column:1}
 @media(max-width:620px){.my-card{padding:16px}.my-card h3{font-size:19px;margin:8px 0}.my-card>p{font-size:14px;margin:8px 0}.host-primary{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}.host-primary .button{width:100%;padding:10px 12px}.host-financial>p,.host-financial>small{font-size:13px}.application-brief dl{grid-template-columns:80px minmax(0,1fr);font-size:14px}.application-brief h2{font-size:18px}.application-consent{font-size:14px}}
 """
+
+
+EVENT_STYLESHEET_BYTES = (EVENT_BASE_CSS + EVENT_UX_CSS).encode("utf-8")
+EVENT_STYLESHEET_PATH = "/assets/event-shell." + hashlib.sha256(EVENT_STYLESHEET_BYTES).hexdigest() + ".css"
 
 
 # Lucide house icon, ISC license (see docs/licenses/lucide.txt).
@@ -5783,6 +5787,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 if self.catalog_allowed(paginated):
                     data = venues.get_venue_page(query) if paginated else venues.get_venue_catalog(query)
                     self.send_public(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8'), 'application/json; charset=utf-8')
+            elif parsed.path == EVENT_STYLESHEET_PATH:
+                self.send_public(EVENT_STYLESHEET_BYTES, "text/css; charset=utf-8", max_age=31536000)
             elif parsed.path in venues.ASSET_PATHS:
                 path, content_type = venues.ASSET_PATHS[parsed.path]
                 self.send_file(path, content_type)
@@ -6135,7 +6141,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
             handle_http(self)
             return
         parsed = urlparse(self.path)
-        if parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts", "/api/venues"} or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS or parsed.path in club_ui.ASSET_PATHS:
+        if parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts", "/api/venues"} or parsed.path == EVENT_STYLESHEET_PATH or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS or parsed.path in club_ui.ASSET_PATHS:
             self.send_response(405)
             self.send_header("Allow", "GET")
             self.send_header("Content-Length", "0")

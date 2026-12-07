@@ -112,7 +112,7 @@ class DeliveryTests(IsolatedAppHttpCase):
             headers = {'CF-Connecting-IP': '192.0.2.1', 'User-Agent': 'AhrefsBot'}
             status, _, response = self.call('/', headers)
             self.assertEqual(status, 429)
-            self.assertEqual(response['Retry-After'], '3')
+            self.assertEqual(response['Retry-After'], '30')
             for agent in ('Mozilla/5.0', 'Googlebot', 'AdsBot-Google', 'Mediapartners-Google', 'bingbot', 'Applebot'):
                 self.assertEqual(self.call('/', {**headers, 'User-Agent': agent})[0], 200)
             self.assertEqual(self.call('/', {**headers, 'Cookie': 'cm_session=invalid'})[0], 200)

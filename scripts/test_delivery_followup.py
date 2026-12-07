@@ -71,7 +71,7 @@ class PublicDocumentDeliveryTests(IsolatedAppHttpCase):
             for path in ('/privacy', '/terms', '/guides/article', '/circles/sample-club'):
                 status, body, headers = self.call(path, {'User-Agent': 'meta-externalagent'})
                 self.assertEqual(status, 429)
-                self.assertEqual(headers['Retry-After'], '3')
+                self.assertEqual(headers['Retry-After'], '30')
                 self.assertEqual(json.loads(body)['error'], 'crawler_rate_limit')
             for agent in ('Mozilla/5.0', 'Googlebot', 'AdsBot-Google', 'Mediapartners-Google', 'Bingbot', 'Applebot'):
                 self.assertEqual(self.call('/privacy', {'User-Agent': agent})[0], 200)

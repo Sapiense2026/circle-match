@@ -13,6 +13,18 @@ PUBLIC_LISTINGS = {'/', '/events', '/venues', '/circles', '/social', '/social/ci
                    '/sports', '/social/sports', '/regions', '/guides'}
 PUBLIC_INFORMATION = {'/privacy', '/terms', '/operator', '/about-data', '/contact'}
 CRAWLER_ENTRY_PAGES = {'/signin', '/settings'}
+CRAWLER_PUBLIC_CATALOGS = {'/api/venues', '/api/tennis-courts'}
+# Shared only by nonessential automated crawlers, never ordinary visitors.
+CRAWLER_REQUESTS_PER_MINUTE = 2
+CRAWLER_REQUESTS_PER_DAY = 120
+CRAWLER_BODY_BYTES_PER_DAY = 2 * 1024 * 1024
+SEARCH_CRAWLER_REQUESTS_PER_DAY = 600
+SEARCH_CRAWLER_BODY_BYTES_PER_DAY = 20 * 1024 * 1024
+GUARD_DECISIONS = {'not_target', 'exempt_cookie', 'exempt_authorization',
+                   'protected_search', 'protected_service', 'user_preview',
+                   'limited_allowed', 'limited_denied'}
+DELIVERY_ENCODINGS = {'identity', 'gzip', 'other'}
+LIMIT_REASONS = {'none', 'minute', 'daily', 'family'}
 COMPRESSIBLE_TYPES = {'text/html', 'text/css', 'text/javascript', 'application/javascript',
                       'application/json', 'application/xml', 'text/plain', 'image/svg+xml'}
 
@@ -91,7 +103,7 @@ def client_group(user_agent):
             ('bing', ('bingbot', 'bingpreview')),
             ('apple', ('applebot',)),
             ('openai', ('gptbot', 'oai-searchbot', 'chatgpt-user')),
-            ('meta', ('meta-external', 'facebookexternalhit')),
+            ('meta', ('meta-external', 'facebookexternalhit', 'meta-webindexer')),
             ('ahrefs', ('ahrefsbot',)), ('semrush', ('semrushbot',)),
             ('bytespider', ('bytespider',)), ('mj12', ('mj12bot',))):
         if any(word in agent for word in words):
@@ -103,6 +115,30 @@ def client_group(user_agent):
     return 'browser' if 'mozilla/' in agent else 'other'
 
 
+def crawler_kind(user_agent):
+    """Fixed, self-declared purpose labels; a UA is not proof of identity."""
+    agent = user_agent.lower()
+    family = client_group(user_agent)
+    if family in {'release-check', 'research', 'health-or-go-client'}:
+        return 'service'
+    # Restricted purposes take precedence over conflicting, appended tokens.
+    for token, kind in (
+            ('gptbot', 'openai-training'), ('meta-externalagent', 'meta-training'),
+            ('meta-externalads', 'meta-ads'), ('oai-searchbot', 'openai-search'),
+            ('chatgpt-user', 'openai-user-fetch'), ('oai-adsbot', 'openai-ad-check'),
+            ('meta-webindexer', 'meta-search'), ('meta-externalfetcher', 'meta-user-fetch'),
+            ('facebookexternalhit', 'meta-preview')):
+        if token in agent:
+            return kind
+    if family in {'google-crawler', 'bing-crawler', 'apple-crawler'}:
+        return 'search'
+    if family in {'ahrefs-crawler', 'semrush-crawler', 'bytespider-crawler', 'mj12-crawler'}:
+        return 'seo-crawl'
+    if family == 'crawler' or family.endswith('-crawler'):
+        return 'generic-crawl'
+    return family if family in {'browser', 'script'} else 'other'
+
+
 class DeliveryStats:
     def __init__(self, interval=60, clock=time.monotonic, emit=None):
         self.interval, self.clock = interval, clock
@@ -111,16 +147,24 @@ class DeliveryStats:
         self.since = clock()
         self.rows = defaultdict(lambda: [0, 0])
 
-    def record(self, path, status, size, user_agent):
+    def record(self, path, status, size, user_agent, decision='not_target',
+               encoding='identity', limit='none'):
+        # Keep the original four-argument API, and never copy arbitrary labels.
+        decision = decision if decision in GUARD_DECISIONS else 'not_target'
+        encoding = encoding if encoding in DELIVERY_ENCODINGS else 'other'
+        limit = limit if limit in LIMIT_REASONS else 'none'
         with self.lock:
-            key = (route_group(path), int(status), client_group(user_agent))
+            key = (route_group(path), int(status), client_group(user_agent),
+                   crawler_kind(user_agent), decision, encoding, limit)
             self.rows[key][0] += 1
             self.rows[key][1] += max(0, int(size))
             if self.clock() - self.since < self.interval:
                 return
             report = {'type': 'delivery_summary', 'seconds': round(self.clock() - self.since),
                       'rows': [{'route': key[0], 'status': key[1], 'client': key[2],
-                                'requests': value[0], 'body_bytes': value[1]}
+                                'requests': value[0], 'body_bytes': value[1],
+                                'crawler': key[3], 'guard': key[4],
+                                'encoding': key[5], 'limit': key[6]}
                                for key, value in sorted(self.rows.items())]}
             self.rows.clear()
             self.since = self.clock()
@@ -151,6 +195,46 @@ class CatalogLimiter:
             while len(self.clients) > self.capacity:
                 self.clients.popitem(last=False)
             return allowed
+
+
+class CrawlerDailyBudget:
+    """UTC-day, process-local budget for the restricted crawler pool.
+
+    Counts admissions and actual response-body writes, not headers. In-flight
+    responses can cross the byte threshold; restarting this process resets it.
+    This is a backstop, not a durable provider billing or monthly spending cap.
+    """
+    def __init__(self, clock=time.time, requests=CRAWLER_REQUESTS_PER_DAY,
+                 body_bytes=CRAWLER_BODY_BYTES_PER_DAY):
+        self.clock, self.request_limit, self.byte_limit = clock, requests, body_bytes
+        self.lock = threading.Lock()
+        self.day = int(clock() // 86400)
+        self.requests = self.body_bytes = 0
+
+    def _roll_day(self):
+        day = int(self.clock() // 86400)
+        # A backwards clock correction must not grant another daily budget.
+        if day > self.day:
+            self.day = day
+            self.requests = self.body_bytes = 0
+
+    def allow(self):
+        with self.lock:
+            self._roll_day()
+            if self.requests >= self.request_limit or self.body_bytes >= self.byte_limit:
+                return False
+            self.requests += 1
+            return True
+
+    def record_body(self, size):
+        with self.lock:
+            self._roll_day()
+            self.body_bytes += max(0, int(size))
+
+    def retry_after(self):
+        with self.lock:
+            self._roll_day()
+            return max(1, (self.day + 1) * 86400 - int(self.clock()))
 
 
 def client_address(peer, forwarded='', on_render=False, connecting_ip=''):
@@ -185,7 +269,14 @@ class _MeteredWriter:
 
 STATS = DeliveryStats()
 LIMITER = CatalogLimiter()
-CRAWLER_LIMITER = CatalogLimiter(limits=(20, 20))
+CRAWLER_LIMITER = CatalogLimiter(limits=(CRAWLER_REQUESTS_PER_MINUTE,) * 2)
+CRAWLER_DAILY_BUDGET = CrawlerDailyBudget()
+# Keep the old aggregate family ceiling. Splitting purposes must not increase it.
+CRAWLER_FAMILY_LIMITER = CatalogLimiter(limits=(20, 20))
+SEARCH_CRAWLER_LIMITER = CatalogLimiter(limits=(2, 2))
+SEARCH_CRAWLER_DAILY_BUDGET = CrawlerDailyBudget(
+    requests=SEARCH_CRAWLER_REQUESTS_PER_DAY,
+    body_bytes=SEARCH_CRAWLER_BODY_BYTES_PER_DAY)
 
 
 class DeliveryMixin:
@@ -197,19 +288,35 @@ class DeliveryMixin:
         self._delivery_status = None
         self._delivery_body = False
         self._delivery_bytes = 0
+        self._delivery_guard = 'not_target'
+        self._delivery_encoding = 'identity'
+        self._delivery_limit = 'none'
+        self._delivery_daily_budget = None
         try:
             return super().handle_one_request()
         finally:
+            if self._delivery_daily_budget is not None:
+                try:
+                    self._delivery_daily_budget.record_body(self._delivery_bytes)
+                except Exception:
+                    pass
             if self._delivery_status is not None:
                 try:
                     STATS.record(getattr(self, 'path', ''), self._delivery_status,
-                                 self._delivery_bytes, self.headers.get('User-Agent', ''))
+                                 self._delivery_bytes, self.headers.get('User-Agent', ''),
+                                 decision=self._delivery_guard, encoding=self._delivery_encoding,
+                                 limit=self._delivery_limit)
                 except Exception:
                     pass
 
     def send_response(self, code, message=None):
         self._delivery_status = code
         return super().send_response(code, message)
+
+    def send_header(self, keyword, value):
+        if keyword.lower() == 'content-encoding':
+            self._delivery_encoding = 'gzip' if value.lower() == 'gzip' else 'other'
+        return super().send_header(keyword, value)
 
     def end_headers(self):
         super().end_headers()
@@ -251,21 +358,63 @@ class DeliveryMixin:
                               True, self.headers.get('CF-Connecting-IP', ''))
 
     def public_crawler_allowed(self):
-        family = client_group(self.headers.get('User-Agent', ''))
         limited_path = (public_document(self.path)
-                        or urlsplit(self.path).path in CRAWLER_ENTRY_PAGES)
-        if (not os.environ.get('RENDER') or not limited_path
-                or self.headers.get('Cookie') or self.headers.get('Authorization')
-                or not (family == 'crawler' or family.endswith('-crawler'))
-                or family in {'google-crawler', 'bing-crawler', 'apple-crawler'}):
+                        or urlsplit(self.path).path in CRAWLER_ENTRY_PAGES | CRAWLER_PUBLIC_CATALOGS)
+        if (getattr(self, 'command', 'GET') != 'GET'
+                or not os.environ.get('RENDER') or not limited_path):
+            self._delivery_guard = 'not_target'
             return True
-        # Distributed crawlers can rotate source addresses. Bound the declared
-        # family across this single instance, not ordinary visitors or shares
-        # of individual event pages.
-        if CRAWLER_LIMITER.allow(family, False):
+        if self.headers.get('Cookie'):
+            self._delivery_guard = 'exempt_cookie'
             return True
-        self.send_rate_limit('crawler_rate_limit', 3)
-        return False
+        if self.headers.get('Authorization'):
+            self._delivery_guard = 'exempt_authorization'
+            return True
+        agent = self.headers.get('User-Agent', '')
+        family, kind = client_group(agent), crawler_kind(agent)
+        if kind == 'search':
+            # These three search families were already exempt before this change.
+            self._delivery_guard = 'protected_search'
+            return True
+        if kind == 'service':
+            self._delivery_guard = 'protected_service'
+            return True
+        if not (family == 'crawler' or family.endswith('-crawler')):
+            self._delivery_guard = 'not_target'
+            return True
+
+        budget = None
+        limiter = None
+        if kind in {'openai-search', 'meta-search'}:
+            decision = 'protected_search'
+            limiter, budget = SEARCH_CRAWLER_LIMITER, SEARCH_CRAWLER_DAILY_BUDGET
+        elif kind in {'openai-user-fetch', 'meta-user-fetch', 'meta-preview'}:
+            decision = 'user_preview'
+        elif kind == 'openai-ad-check':
+            decision = 'protected_service'
+        else:
+            decision = 'limited_allowed'
+            limiter, budget = CRAWLER_LIMITER, CRAWLER_DAILY_BUDGET
+
+        # Source-address rotation does not mint new tokens. Purpose-specific
+        # throttles come first so rejected training floods cannot drain shares.
+        if limiter is not None and not limiter.allow(family, False):
+            self._delivery_guard, self._delivery_limit = 'limited_denied', 'minute'
+            self.send_rate_limit('crawler_rate_limit', 30)
+            return False
+        # User fetches/previews keep the legacy ceiling instead of becoming
+        # unlimited when their purpose is separated from automated crawling.
+        if not CRAWLER_FAMILY_LIMITER.allow(family, False):
+            self._delivery_guard, self._delivery_limit = 'limited_denied', 'family'
+            self.send_rate_limit('crawler_rate_limit', 3)
+            return False
+        if budget is not None and not budget.allow():
+            self._delivery_guard, self._delivery_limit = 'limited_denied', 'daily'
+            self.send_rate_limit('crawler_daily_budget', budget.retry_after())
+            return False
+        self._delivery_guard = decision
+        self._delivery_daily_budget = budget
+        return True
 
     def send_rate_limit(self, code, retry):
         body = json.dumps({'error': code, 'retry_after': retry}, separators=(',', ':')).encode()

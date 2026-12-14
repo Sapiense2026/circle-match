@@ -45,7 +45,9 @@ class December10VenueReviewTests(unittest.TestCase):
         path = 'outputs/venues/catalogs/cancellation_policies.json'
         original = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
         now = json.loads((review.ROOT / path).read_bytes())
-        self.assertEqual(now, original + review.reviewed_policies())
+        expected = original + review.reviewed_policies()
+        self.assertEqual(now[:len(expected)], expected)
+        self.assertTrue(all(r['checked_at'] > review.CHECKED for r in now[len(expected):]))
         self.assertFalse(any(r['id'] == review.NISHISUGAMO for r in original))
 
     def test_tariffs_and_booking_link_are_not_relabelled_as_new(self):

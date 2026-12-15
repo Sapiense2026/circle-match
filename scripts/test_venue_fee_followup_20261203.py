@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261203 as review
 from test_venues import IsolatedAppHttpCase
-from venue_review_test_helpers import later_first_prices
+from venue_review_test_helpers import later_first_prices, assert_historical_hold, assert_fee_history
 
 
 class December3VenueReviewTests(unittest.TestCase):
@@ -25,7 +25,7 @@ class December3VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(unpriced) + len(later), 81)
         self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unpriced + later), 70)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
 
     def test_kirigaoka_policy_exact_source_and_identity(self):
         policy = self.rows[review.KIRIGAOKA]['cancellation']
@@ -42,7 +42,11 @@ class December3VenueReviewTests(unittest.TestCase):
         for name in ['tokyo_tennis.json', 'tokyo_sports.json', 'tokyo_expansion.json', 'fee_plans.json']:
             path = 'outputs/venues/catalogs/' + name
             old = subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT)
-            self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'), old.decode('utf-8'))
+            current = (review.ROOT / path).read_text(encoding='utf-8')
+            if name == 'fee_plans.json':
+                assert_fee_history(self, json.loads(current), json.loads(old), review.CHECKED)
+            else:
+                self.assertEqual(current, old.decode('utf-8'))
         path = 'outputs/circle_public_contacts.json'
         old = subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT)
         self.assertEqual(len(json.loads(old)), 496)

@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261206 as review
 from test_venues import IsolatedAppHttpCase
+from venue_review_test_helpers import later_first_prices, assert_historical_hold, assert_fee_history
 
 
 class December6VenueReviewTests(unittest.TestCase):
@@ -18,12 +19,13 @@ class December6VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(review.PRICED_RECHECKS), 18)
         self.assertEqual(len(review.TARIFF_HOLDS), 8)
         self.assertEqual(len(self.rows), 1206)
-        self.assertEqual(sum(not review.has_price(r) for r in self.rows.values()), 81)
-        self.assertEqual(sum(not review.has_price(r) and r['availability_status'] != 'SUSPENDED'
-                             for r in self.rows.values()), 70)
+        unknown = [r for r in self.rows.values() if not review.has_price(r)]
+        later = later_first_prices(self.rows.values(), review.CHECKED)
+        self.assertEqual(len(unknown) + len(later), 81)
+        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown + later), 70)
         self.assertEqual(self.rows[review.REVIEWED_IDS[0]]['availability_status'], 'SUSPENDED')
         for ident in review.REVIEWED_IDS[20:]:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
 
     def test_koto_indoor_not_outdoor_refunds_and_unpaid_obligations(self):
         for ident in review.KOTO:
@@ -61,7 +63,11 @@ class December6VenueReviewTests(unittest.TestCase):
                      'outputs/venues/catalogs/tokyo_expansion.json', 'outputs/venues/catalogs/fee_plans.json',
                      'outputs/circle_public_contacts.json']:
             old = subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT)
-            self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'), old.decode('utf-8'))
+            current = (review.ROOT / path).read_text(encoding='utf-8')
+            if path.endswith('/fee_plans.json'):
+                assert_fee_history(self, json.loads(current), json.loads(old), review.CHECKED)
+            else:
+                self.assertEqual(current, old.decode('utf-8'))
         path = 'outputs/venues/catalogs/cancellation_policies.json'
         old = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
         now = json.loads((review.ROOT / path).read_bytes())

@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261214 as review
 from test_venues import IsolatedAppHttpCase
+from venue_review_test_helpers import later_first_prices, assert_historical_hold, assert_fee_history
 
 
 class December14VenueReviewTests(unittest.TestCase):
@@ -18,10 +19,11 @@ class December14VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(review.REVIEWED_IDS), 24)
         self.assertEqual(len(self.rows), 1206)
         unknown = [r for r in self.rows.values() if not review.has_price(r)]
-        self.assertEqual(len(unknown), 81)
-        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown), 70)
+        later = later_first_prices(self.rows.values(), review.CHECKED)
+        self.assertEqual(len(unknown) + len(later), 81)
+        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown + later), 70)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
         for ident in review.PRICED_RECHECKS:
             self.assertTrue(review.has_price(self.rows[ident]))
 
@@ -46,14 +48,21 @@ class December14VenueReviewTests(unittest.TestCase):
                      'fee_plans.json', 'closure_reviews.json']:
             path = 'outputs/venues/catalogs/' + name
             old = subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT)
-            self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'), old.decode())
+            current = (review.ROOT / path).read_text(encoding='utf-8')
+            if name == 'fee_plans.json':
+                assert_fee_history(self, json.loads(current), json.loads(old), review.CHECKED)
+            else:
+                self.assertEqual(current, old.decode())
         path = 'outputs/circle_public_contacts.json'
         self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'),
             subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT).decode())
         path = 'outputs/venues/catalogs/cancellation_policies.json'
         old = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
         self.assertFalse(any(r['id'] == review.NIIJIMA for r in old))
-        self.assertEqual(json.loads((review.ROOT / path).read_bytes()), old + review.reviewed_policies())
+        now = json.loads((review.ROOT / path).read_bytes())
+        expected = old + review.reviewed_policies()
+        self.assertEqual(now[:len(expected)], expected)
+        self.assertTrue(all(row['checked_at'] > review.CHECKED for row in now[len(expected):]))
 
     def test_recording_twice_is_idempotent(self):
         paths = [review.CATALOGS / n for n in ['fee_plans.json', 'cancellation_policies.json', 'closure_reviews.json']]

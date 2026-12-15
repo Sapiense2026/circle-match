@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import record_venue_fee_review_20261207 as review
 from test_venues import IsolatedAppHttpCase
+from venue_review_test_helpers import later_first_prices, assert_historical_hold, assert_fee_history
 
 
 class December7VenueReviewTests(unittest.TestCase):
@@ -18,11 +19,12 @@ class December7VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(set(review.REVIEWED_IDS)), 27)
         self.assertEqual(len(review.PRICED_RECHECKS), 17)
         self.assertEqual(len(self.rows), 1206)
-        self.assertEqual(sum(not review.has_price(r) for r in self.rows.values()), 81)
-        self.assertEqual(sum(not review.has_price(r) and r['availability_status'] != 'SUSPENDED'
-                             for r in self.rows.values()), 70)
+        unknown = [r for r in self.rows.values() if not review.has_price(r)]
+        later = later_first_prices(self.rows.values(), review.CHECKED)
+        self.assertEqual(len(unknown) + len(later), 81)
+        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown + later), 70)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
 
     def test_koto_keeps_indoor_boundaries_and_unpaid_obligation(self):
         policy = self.rows[review.KOTO]['cancellation']
@@ -52,7 +54,10 @@ class December7VenueReviewTests(unittest.TestCase):
             full = 'outputs/venues/catalogs/' + path
             old = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + full], cwd=review.ROOT))
             now = json.loads((review.ROOT / full).read_bytes())
-            self.assertEqual(now, old)
+            if path == 'fee_plans.json':
+                assert_fee_history(self, now, old, review.CHECKED)
+            else:
+                self.assertEqual(now, old)
         path = 'outputs/circle_public_contacts.json'
         self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'),
             subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT).decode())

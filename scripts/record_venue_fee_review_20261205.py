@@ -52,7 +52,8 @@ def main():
     assert len(REVIEWED_IDS) == len(set(REVIEWED_IDS)) == 26
     assert set(REVIEWED_IDS) <= rows.keys()
     assert all(has_price(rows[i]) for i in PRICED_RECHECKS)
-    assert all(not has_price(rows[i]) for i in HOLDS)
+    assert all(not has_price(rows[i]) or (rows[i]['price_from'] is None
+               and rows[i].get('fee_checked_at', '') > CHECKED) for i in HOLDS)
     append_reviews(CATALOGS / 'cancellation_policies.json', reviewed_policies())
     print(json.dumps(dict(reviewed=26, tariff_sets_added=0, newly_priced=0, policies_added=2)))
 

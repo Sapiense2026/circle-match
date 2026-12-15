@@ -6,6 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261210 as review
 from test_venues import IsolatedAppHttpCase
+from venue_review_test_helpers import later_first_prices, assert_historical_hold, assert_fee_history
 
 
 class December10VenueReviewTests(unittest.TestCase):
@@ -19,10 +20,11 @@ class December10VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(review.PRICED_RECHECKS), 18)
         self.assertEqual(len(self.rows), 1206)
         unknown = [r for r in self.rows.values() if not review.has_price(r)]
-        self.assertEqual(len(unknown), 81)
-        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown), 70)
+        later = later_first_prices(self.rows.values(), review.CHECKED)
+        self.assertEqual(len(unknown) + len(later), 81)
+        self.assertEqual(sum(r['availability_status'] != 'SUSPENDED' for r in unknown + later), 70)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
         for ident in review.PRICED_RECHECKS:
             self.assertTrue(review.has_price(self.rows[ident]))
 
@@ -41,7 +43,11 @@ class December10VenueReviewTests(unittest.TestCase):
                      ['tokyo_tennis.json', 'tokyo_sports.json', 'tokyo_expansion.json', 'fee_plans.json', 'closure_reviews.json']] + [
                      'outputs/circle_public_contacts.json']:
             original = subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT)
-            self.assertEqual((review.ROOT / path).read_text(encoding='utf-8'), original.decode('utf-8'))
+            current = (review.ROOT / path).read_text(encoding='utf-8')
+            if path.endswith('/fee_plans.json'):
+                assert_fee_history(self, json.loads(current), json.loads(original), review.CHECKED)
+            else:
+                self.assertEqual(current, original.decode('utf-8'))
         path = 'outputs/venues/catalogs/cancellation_policies.json'
         original = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
         now = json.loads((review.ROOT / path).read_bytes())

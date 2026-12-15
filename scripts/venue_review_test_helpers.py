@@ -58,7 +58,15 @@ def before_november6_closure(rows, baseline):
 def assert_historical_hold(test, row):
     from record_venue_fee_review_20261104 import SHINKAWA, CHECKED, reviewed_fees
     from venues.sports_catalog import has_price
-    if row['id'] == SHINKAWA:
+    if row['id'] == 'private-ivy-hachioji':
+        from record_venue_fee_review_20261215 import CHECKED, reviewed_fees as later_fees
+        reviewed, = later_fees()
+        test.assertEqual(row['fee_checked_at'], CHECKED)
+        test.assertEqual(row['fee_options'], reviewed['fee_options'])
+        test.assertEqual(row['fee_note'], reviewed['fee_note'])
+        test.assertIsNone(row['price_from'])
+        test.assertTrue(has_price(row))
+    elif row['id'] == SHINKAWA:
         reviewed, = [r for r in reviewed_fees() if r['id'] == SHINKAWA]
         test.assertEqual(row['fee_checked_at'], CHECKED)
         test.assertEqual(row['fee_options'], reviewed['fee_options'])
@@ -122,3 +130,11 @@ def later_first_prices(rows, checked_at):
     """Count new coverage, not detailed tariffs on an already priced legacy record."""
     return [row for row in rows if row.get('price_from') is None and row.get('fee_options')
             and row.get('fee_checked_at', '') > checked_at]
+
+
+def assert_fee_history(test, current, historical, checked_at):
+    """Require an identical ordered prefix and only later, validated additions."""
+    from venues.fees import validate
+    test.assertEqual(current[:len(historical)], historical)
+    test.assertTrue(all(row['checked_at'] > checked_at for row in current[len(historical):]))
+    validate(current)

@@ -55,7 +55,8 @@ def reviewed_closures():
 def main():
     assert len(REVIEWED_IDS) == len(set(REVIEWED_IDS)) == 27
     catalog = {r['id']: r for r in get_catalog()['courts']}
-    assert all(not has_price(catalog[i]) for i in HOLDS)
+    assert all(not has_price(catalog[i]) or (catalog[i]['price_from'] is None
+               and catalog[i].get('fee_checked_at', '') > CHECKED) for i in HOLDS)
     assert all(has_price(catalog[i]) for i in PRICED_RECHECKS + [PRICED_HOLD, CLOSED])
     append_reviews(CATALOGS / 'closure_reviews.json', reviewed_closures())
     append_reviews(CATALOGS / 'cancellation_policies.json', reviewed_policies())

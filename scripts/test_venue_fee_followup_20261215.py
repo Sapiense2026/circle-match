@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261215 as review
 from test_venues import IsolatedAppHttpCase
-from venue_review_test_helpers import assert_fee_history
+from venue_review_test_helpers import assert_fee_history, later_first_prices
 
 
 class December15VenueReviewTests(unittest.TestCase):
@@ -20,8 +20,9 @@ class December15VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(review.HOLDS), 5)
         self.assertEqual(len(self.rows), 1206)
         unknown = [row for row in self.rows.values() if not review.has_price(row)]
-        self.assertEqual(len(unknown), 80)
-        self.assertEqual(sum(row['availability_status'] != 'SUSPENDED' for row in unknown), 69)
+        later = later_first_prices(self.rows.values(), review.CHECKED)
+        self.assertEqual(len(unknown) + len(later), 80)
+        self.assertEqual(sum(row['availability_status'] != 'SUSPENDED' for row in unknown + later), 69)
         for ident in review.HOLDS:
             self.assertFalse(review.has_price(self.rows[ident]))
         row = self.rows[review.IVY]
@@ -59,7 +60,10 @@ class December15VenueReviewTests(unittest.TestCase):
             path = 'outputs/venues/catalogs/' + name
             old = json.loads(subprocess.check_output(['git', 'show', review.BASE + ':' + path], cwd=review.ROOT))
             self.assertFalse(any(row['id'] == review.IVY for row in old))
-            self.assertEqual(json.loads((review.ROOT / path).read_bytes()), old + additions)
+            now = json.loads((review.ROOT / path).read_bytes())
+            expected = old + additions
+            self.assertEqual(now[:len(expected)], expected)
+            self.assertTrue(all(row['checked_at'] > review.CHECKED for row in now[len(expected):]))
 
     def test_history_helper_rejects_rewrites_and_undated_additions(self):
         old = review.reviewed_fees()

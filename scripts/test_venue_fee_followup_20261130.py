@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 import record_venue_fee_review_20261130 as review
 from test_venues import IsolatedAppHttpCase
-from venue_review_test_helpers import later_first_prices
+from venue_review_test_helpers import later_first_prices, assert_historical_hold
 
 
 class November30VenueReviewTests(unittest.TestCase):
@@ -29,7 +29,7 @@ class November30VenueReviewTests(unittest.TestCase):
         self.assertEqual(len(unpriced)+len(later),81)
         self.assertEqual(sum(r['availability_status']!='SUSPENDED' for r in unpriced+later),70)
         for ident in review.HOLDS:
-            self.assertFalse(review.has_price(self.rows[ident]))
+            assert_historical_hold(self, self.rows[ident])
         self.assertIsNone(self.rows[review.NEW[0]]['price_from'])
         for ident in review.LEGACY:
             self.assertIsNotNone(self.rows[ident]['price_from'])

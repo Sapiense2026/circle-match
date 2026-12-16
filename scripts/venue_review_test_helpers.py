@@ -58,7 +58,15 @@ def before_november6_closure(rows, baseline):
 def assert_historical_hold(test, row):
     from record_venue_fee_review_20261104 import SHINKAWA, CHECKED, reviewed_fees
     from venues.sports_catalog import has_price
-    if row['id'] == 'private-ivy-hachioji':
+    if row['id'] in {'island-kozushima-center', 'tokyo-venue-3ffcbdafb4b2'}:
+        from record_venue_fee_review_20261216 import CHECKED, reviewed_fees as later_fees
+        reviewed, = [fee for fee in later_fees() if fee['id'] == row['id']]
+        test.assertEqual(row['fee_checked_at'], CHECKED)
+        test.assertEqual(row['fee_options'], reviewed['fee_options'])
+        test.assertEqual(row['fee_note'], reviewed['fee_note'])
+        test.assertIsNone(row['price_from'])
+        test.assertTrue(has_price(row))
+    elif row['id'] == 'private-ivy-hachioji':
         from record_venue_fee_review_20261215 import CHECKED, reviewed_fees as later_fees
         reviewed, = later_fees()
         test.assertEqual(row['fee_checked_at'], CHECKED)

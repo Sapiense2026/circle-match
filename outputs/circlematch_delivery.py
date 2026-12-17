@@ -168,10 +168,10 @@ class DeliveryStats:
         self.emit = emit or (lambda value: print(json.dumps(value, separators=(',', ':')), flush=True))
         self.lock = threading.Lock()
         self.since = clock()
-        self.rows = defaultdict(lambda: [0, 0])
+        self.rows = defaultdict(lambda: [0, 0, 0, 0, 0])
 
     def record(self, path, status, size, user_agent, decision='not_target',
-               encoding='identity', limit='none', host=''):
+               encoding='identity', limit='none', host='', duration_ms=0):
         # Keep the original four-argument API, and never copy arbitrary labels.
         decision = decision if decision in GUARD_DECISIONS else 'not_target'
         encoding = encoding if encoding in DELIVERY_ENCODINGS else 'other'
@@ -181,11 +181,17 @@ class DeliveryStats:
                    crawler_kind(user_agent), decision, encoding, limit, host_group(host))
             self.rows[key][0] += 1
             self.rows[key][1] += max(0, int(size))
+            duration_ms = max(0, int(duration_ms))
+            self.rows[key][2] += duration_ms
+            self.rows[key][3] = max(self.rows[key][3], duration_ms)
+            self.rows[key][4] += int(duration_ms >= 1000)
             if self.clock() - self.since < self.interval:
                 return
             report = {'type': 'delivery_summary', 'seconds': round(self.clock() - self.since),
                       'rows': [{'route': key[0], 'status': key[1], 'client': key[2],
                                 'requests': value[0], 'body_bytes': value[1],
+                                'duration_ms_total': value[2], 'duration_ms_max': value[3],
+                                'slow_requests': value[4],
                                 'crawler': key[3], 'guard': key[4],
                                 'encoding': key[5], 'limit': key[6], 'host': key[7]}
                                for key, value in sorted(self.rows.items())]}
@@ -308,6 +314,7 @@ class DeliveryMixin:
         self.wfile = _MeteredWriter(self.wfile, self)
 
     def handle_one_request(self):
+        started = time.monotonic()
         self._delivery_status = None
         self._delivery_body = False
         self._delivery_bytes = 0
@@ -328,7 +335,8 @@ class DeliveryMixin:
                     STATS.record(getattr(self, 'path', ''), self._delivery_status,
                                  self._delivery_bytes, self.headers.get('User-Agent', ''),
                                  decision=self._delivery_guard, encoding=self._delivery_encoding,
-                                 limit=self._delivery_limit, host=self.headers.get('Host', ''))
+                                 limit=self._delivery_limit, host=self.headers.get('Host', ''),
+                                 duration_ms=(time.monotonic() - started) * 1000)
                 except Exception:
                     pass
 

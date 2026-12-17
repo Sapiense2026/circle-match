@@ -6004,7 +6004,9 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 else:
                     self.send_html("<h1>記事が見つかりません</h1>".encode("utf-8"), 404)
             elif parsed.path == "/healthz":
-                health = {"ok": True, **summary()}
+                # init_db completes before the listener starts. Catalog counts
+                # are diagnostics (/api/summary), not HTTP readiness checks.
+                health = {"ok": True, "check": "http"}
                 if revision := os.environ.get("RENDER_GIT_COMMIT"):
                     health['revision'] = revision
                 self.send_json(health)
@@ -6127,6 +6129,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 self.send_json(rows("select * from audit_logs order by audit_id desc limit 200"))
             else:
                 self.send_json({"error": "not found"}, 404)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, 403)
         except ValueError as exc:
@@ -6417,6 +6421,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                     self.send_json({"ok": True})
                 else:
                     self.send_json({"error": "not found"}, 404)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            self.close_connection = True
         except PermissionError as exc:
             self.send_json({"error": str(exc)}, 403)
         except ValueError as exc:
@@ -7736,22 +7742,28 @@ def start_event_email_worker():
         next_payment_check = 0
         next_security_cleanup = 0
         while not stop.is_set():
+            stage = "security_cleanup"
             try:
                 if time.monotonic() >= next_security_cleanup:
                     with connect() as conn:
                         login_security.prune(conn)
                     next_security_cleanup = time.monotonic() + 3600
                 if time.monotonic() >= next_reminder_check:
+                    stage = "attendance_reminders"
                     process_attendance_reminders()
                     next_reminder_check = time.monotonic() + 60
+                stage = "email_outbox"
                 processed = process_event_email()
                 if time.monotonic() >= next_payment_check:
                     next_payment_check = time.monotonic() + 15
+                    stage = "payments"
                     payment_service().tick()
                     if HOST_FEES_ENABLED:
+                        stage = "host_fees"
                         host_fee_service().tick()
             except Exception as exc:
-                log(f"event email worker failed: {type(exc).__name__}")
+                code = getattr(exc, "sqlite_errorcode", None)
+                log(f"event email worker failed: {type(exc).__name__}; stage={stage}; sqlite_code={code}")
                 processed = False
             stop.wait(1 if processed else 5)
 
@@ -8829,6 +8841,11 @@ def reject_candidate(conn, candidate_id):
     audit(conn, "reject", "circle_candidate", candidate_id, {})
 
 
+class CircleMatchHTTPServer(ThreadingHTTPServer):
+    # The stdlib's small backlog can drop proxy/health connections in bursts.
+    request_queue_size = 128
+
+
 def main():
     try:
         log("starting")
@@ -8839,7 +8856,7 @@ def main():
         if len(sys.argv) > 1 and sys.argv[1] == "--init-only":
             print(json.dumps({"db": str(DB_PATH), **summary()}, ensure_ascii=False, indent=2))
             return
-        server = ThreadingHTTPServer((HOST, PORT), Handler)
+        server = CircleMatchHTTPServer((HOST, PORT), Handler)
         log(f"listening http://{HOST}:{PORT}")
         try:
             print(f"Circle Match DB Admin: http://{HOST}:{PORT}")

@@ -31,7 +31,7 @@ class BridgeRouteTests(unittest.TestCase):
                     self.assertEqual(response.status, expected)
                     result = json.loads(response.read())
                     if expected == 200:
-                        self.assertEqual(result, {"ok": True, "circles": 123})
+                        self.assertEqual(result, {"ok": True, "check": "http"})
                     conn.close()
                 with patch("chatgpt_bridge.operate", return_value={"status": "ready"}) as operate:
                     conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)

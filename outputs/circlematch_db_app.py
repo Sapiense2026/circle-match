@@ -3077,28 +3077,28 @@ def render_sport_html(sport):
 def render_social_sport_html(sport):
     sport = sport if sport in sport_options("social") else "野球"
     sport_image = next((image for name, _label, _code, _color, image in POPULAR_SPORTS if name == sport), "other.png")
-    html = SPORT_HTML
-    html = html.replace("<title>__SPORT__ | __SITE_NAME__</title>", "<title>__SPORT__の社会人サークル | __SITE_NAME__</title>")
-    html = html.replace(
+    page = SPORT_HTML
+    page = page.replace("<title>__SPORT__ | __SITE_NAME__</title>", "<title>__SPORT__の社会人サークル | __SITE_NAME__</title>")
+    page = page.replace(
         '<header><div class="top"><a class="brand" href="/">__SITE_NAME__</a><nav class="nav"><a class="find-link" href="/">トップへ戻る</a><a href="/representative?intent=post-match">募集を出す</a><a href="/representative">掲載情報を整える</a></nav></div></header>',
         '<header><div class="top"><a class="brand" href="/social">__SITE_NAME__</a><nav class="nav"><a class="find-link" href="/social">社会人トップへ戻る</a><a href="/representative?type=social&intent=post-match">サークル員を募集する</a><a href="/representative?type=social">掲載情報を整える</a></nav></div></header>',
     )
-    html = html.replace("__SPORT__の相手を探す", "__SPORT__の仲間を探す")
-    html = html.replace("__SPORT__サークルDBと練習試合・交流募集をまとめて確認できます。", "__SPORT__の社会人サークルDBとメンバー・交流募集をまとめて確認できます。")
-    html = html.replace('href="/representative?intent=post-match">募集を出す</a>', 'href="/representative?type=social&intent=post-match">サークル員を募集する</a>')
-    html = html.replace("<span>交流募集</span>", "<span>メンバー・交流募集</span>")
-    html = html.replace("<span>対象都道府県</span>", "<span>対象地域</span>")
-    html = html.replace('<h2>地域別の交流募集</h2>', '<h2>地域別のメンバー・交流募集</h2>')
-    html = html.replace("__SPORT__サークルDB", "__SPORT__ 社会人サークルDB")
-    html = html.replace('data-filter="university">大学', 'data-filter="university">活動地域')
-    html = html.replace('const labels={university:"大学",circle:"団体名",type:"種別",source:"出典"}', 'const labels={university:"活動地域",circle:"団体名",type:"種別",source:"出典"}')
-    html = html.replace('return key==="university"?`${c.university_name||""} ${c.prefecture||""} ${c.city||""}`', 'return key==="university"?`${c.prefecture||""} ${c.city||""} ${c.activity_area||""}`')
-    html = html.replace('return String(a.university_name||"").localeCompare(String(b.university_name||""),"ja")', 'return String(rowValue(a,"university")).localeCompare(String(rowValue(b,"university")),"ja")')
-    html = html.replace('<tr><td><span class="name">${esc(c.university_name)}</span><span class="sub">${esc(c.prefecture)} ${esc(c.city||"")}</span></td>', '<tr><td><span class="name">${esc(c.prefecture||"地域未設定")}</span><span class="sub">${esc(c.city||c.activity_area||"")}</span></td>')
-    html = html.replace('`/api/sport_overview?sport=${encodeURIComponent(sport)}${regionQs}${prefQs}`', '`/api/sport_overview?sport=${encodeURIComponent(sport)}&audience=social${regionQs}${prefQs}`')
-    html = html.replace('<a class="admin-link" href="/circles">サークルDBを見る</a>', '<a class="admin-link" href="/social/circles">社会人サークルDBを見る</a>')
+    page = page.replace("__SPORT__の相手を探す", "__SPORT__の仲間を探す")
+    page = page.replace("__SPORT__サークルDBと練習試合・交流募集をまとめて確認できます。", "__SPORT__の社会人サークルDBとメンバー・交流募集をまとめて確認できます。")
+    page = page.replace('href="/representative?intent=post-match">募集を出す</a>', 'href="/representative?type=social&intent=post-match">サークル員を募集する</a>')
+    page = page.replace("<span>交流募集</span>", "<span>メンバー・交流募集</span>")
+    page = page.replace("<span>対象都道府県</span>", "<span>対象地域</span>")
+    page = page.replace('<h2>地域別の交流募集</h2>', '<h2>地域別のメンバー・交流募集</h2>')
+    page = page.replace("__SPORT__サークルDB", "__SPORT__ 社会人サークルDB")
+    page = page.replace('data-filter="university">大学', 'data-filter="university">活動地域')
+    page = page.replace('const labels={university:"大学",circle:"団体名",type:"種別",source:"出典"}', 'const labels={university:"活動地域",circle:"団体名",type:"種別",source:"出典"}')
+    page = page.replace('return key==="university"?`${c.university_name||""} ${c.prefecture||""} ${c.city||""}`', 'return key==="university"?`${c.prefecture||""} ${c.city||""} ${c.activity_area||""}`')
+    page = page.replace('return String(a.university_name||"").localeCompare(String(b.university_name||""),"ja")', 'return String(rowValue(a,"university")).localeCompare(String(rowValue(b,"university")),"ja")')
+    page = page.replace('<tr><td><span class="name">${esc(c.university_name)}</span><span class="sub">${esc(c.prefecture)} ${esc(c.city||"")}</span></td>', '<tr><td><span class="name">${esc(c.prefecture||"地域未設定")}</span><span class="sub">${esc(c.city||c.activity_area||"")}</span></td>')
+    page = page.replace('`/api/sport_overview?sport=${encodeURIComponent(sport)}${regionQs}${prefQs}`', '`/api/sport_overview?sport=${encodeURIComponent(sport)}&audience=social${regionQs}${prefQs}`')
+    page = page.replace('<a class="admin-link" href="/circles">サークルDBを見る</a>', '<a class="admin-link" href="/social/circles">社会人サークルDBを見る</a>')
     return (
-        with_adsense(html)
+        with_adsense(page)
         .replace("__SITE_NAME__", SITE_NAME)
         .replace("__SPORT__", sport)
         .replace("__SPORT_IMAGE__", f"/assets/sports/{sport_image}?v=20260713v1")

@@ -1,5 +1,7 @@
 """Shared geographic selections for server HTML, forms and map controls."""
 from functools import lru_cache
+from hashlib import sha256
+from html import escape
 import json
 from pathlib import Path
 
@@ -11,6 +13,27 @@ PREFECTURES = ('茨城県', '栃木県', '群馬県', '埼玉県', '千葉県', 
 @lru_cache(maxsize=1)
 def maps():
     return json.loads(MAP_PATH.read_text(encoding='utf-8'))
+
+
+@lru_cache(maxsize=1)
+def shape_assets():
+    """One immutable same-origin SVG per layer. Only static geometry goes here."""
+    files, refs = {}, {}
+    for stage, entries in maps()['maps'].items():
+        paths = ''.join(f'<path id="p{i}" vector-effect="non-scaling-stroke" d="{escape(e["d"], quote=True)}"/>'
+                        for i, e in enumerate(entries))
+        data = f'<svg xmlns="http://www.w3.org/2000/svg"><defs>{paths}</defs></svg>'.encode()
+        url = '/assets/region-shapes.' + sha256(data).hexdigest() + '.svg'
+        files[url] = data
+        refs[stage] = {e['d']: f'<use href="{url}#p{i}"/>' for i, e in enumerate(entries)}
+    return files, refs
+
+
+def shapes(stage, group):
+    # Non-Kanto regions display a subset of the Japan layer.
+    refs = shape_assets()[1]
+    layer = refs.get(stage, refs['japan'])
+    return ''.join(layer[e['d']] for e in group)
 
 
 @lru_cache(maxsize=1)

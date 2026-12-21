@@ -2,7 +2,7 @@
 from collections import Counter
 from html import escape
 from urllib.parse import urlencode
-from .geography import maps, value, selection, toggle, ancestors, AREA_STAGES, PREFECTURES
+from .geography import maps, shapes, value, selection, toggle, ancestors, AREA_STAGES, PREFECTURES
 
 STAGES = {'japan': '日本', 'kanto': '関東', 'tokyo': '東京都',
           'wards': '23区', 'tama': '多摩', 'islands': '島しょ'}
@@ -75,7 +75,7 @@ def render(params, rows):
         group = [e for e in entries if e['key'] == key]
         if group:
             tag, attrs = anchor(key)
-            paths.append(f'<{tag} {attrs}><title>{escape(key)}</title>' + ''.join(f'<path d="{e["d"]}"/>' for e in group) + f'</{tag}>')
+            paths.append(f'<{tag} {attrs}><title>{escape(key)}</title>' + shapes(stage, group) + f'</{tag}>')
         dest = target(stage, key)
         if stage == 'japan':
             href = f' href="{escape(destination(params, *dest), quote=True)}"' if dest else ' aria-disabled="true"'

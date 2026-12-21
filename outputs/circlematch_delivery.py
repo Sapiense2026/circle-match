@@ -40,10 +40,11 @@ def public_document(path):
             or (len(parts) == 3 and parts[1] in {'circles', 'guides'} and bool(parts[2])))
 
 
-DIRECTORY_FILTERS = {'sport', 'region', 'prefecture', 'audience', 'tab', 'page'}
+DIRECTORY_FILTERS = {'sport', 'region', 'prefecture', 'audience', 'tab', 'page', 'places', 'c_map'}
 VENUE_FILTERS = {'area', 'municipality', 'sort', 'page', 'places', 'facility_kind',
                  'venue_type', 'operator_type', 'registration', 'open_from', 'open_until',
-                 'night_lighting', 'indoor', 'show_suspended', 'map', 'price_status', 'price_max'}
+                 'night_lighting', 'indoor', 'show_suspended', 'map', 'price_status', 'price_max',
+                 'booking_channel'}
 
 
 def listing_policy(target):
@@ -54,20 +55,26 @@ def listing_policy(target):
     if not url.query:
         return ('home', 300) if url.path == '/' else ('venues', 3600)
     if len(url.query) > 1024:
-        return 'other_query', None
+        return 'long_query', None
     try:
         pairs = parse_qsl(url.query, keep_blank_values=True, max_num_fields=32,
                           strict_parsing=True, errors='strict')
     except ValueError:
-        return 'other_query', None
+        return 'nonstandard', None
     query = dict(pairs)
     if len(query) != len(pairs):
-        return 'other_query', None
+        return 'repeated_fields', None
+    if query.keys() & {'q', 'v_q', 'name', 'v_name'}:
+        return 'keyword', None
     if url.path == '/venues':
         if all(k in DIRECTORY_FILTERS or k.removeprefix('v_') in VENUE_FILTERS for k in query):
+            if query.keys() & {'map', 'v_map', 'places', 'v_places'}:
+                return 'venue_map', 3600
             return 'venue_filter', 3600
     elif query.keys() <= DIRECTORY_FILTERS:
         if query.get('tab') == 'db':
+            if query.keys() & {'places', 'c_map'}:
+                return 'db_map', 300
             return 'db', 300
         return 'events_or_region', None
     return 'other_query', None

@@ -33,15 +33,15 @@ body.venue-modal-open{overflow:hidden}
 .venue-directory .venue-map-breadcrumbs a{display:inline-flex;align-items:center;min-height:44px}
 .venue-directory .venue-map-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:center}
 .venue-directory .venue-region-map{width:100%;height:260px;display:block}
-.venue-directory .venue-map-shape path{fill:#b8d7c9;stroke:white;stroke-width:1.2;vector-effect:non-scaling-stroke}
-.venue-directory .venue-map-shape[data-region="23区"] path{fill:#94bdcf}
+.venue-directory .venue-map-shape :is(path,use){fill:#b8d7c9;stroke:white;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.venue-directory .venue-map-shape[data-region="23区"] :is(path,use){fill:#94bdcf}
 .venue-directory .venue-map-choice[data-region="23区"]{border-left:4px solid #94bdcf}
 .venue-directory .venue-map-choice[data-region="多摩"]{border-left:4px solid #b8d7c9}
 .venue-directory .venue-map-choice[data-region="島しょ"]{border-left:4px solid #e5bc7d}
 .venue-directory .venue-map-separator{color:var(--muted)}
-.venue-directory a.venue-map-shape:hover path,.venue-directory a.venue-map-shape:focus path{fill:#14705b}
-.venue-directory .venue-map-shape.is-disabled path{fill:#e1e6e8}
-.venue-directory .venue-map-shape.is-active path{fill:#c9613f}
+.venue-directory a.venue-map-shape:hover :is(path,use),.venue-directory a.venue-map-shape:focus :is(path,use){fill:#14705b}
+.venue-directory .venue-map-shape.is-disabled :is(path,use){fill:#e1e6e8}
+.venue-directory .venue-map-shape.is-active :is(path,use){fill:#c9613f}
 .venue-directory .venue-map-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:260px;overflow:auto;padding:4px}
 .venue-directory .venue-map-choices[data-stage=kanto],.venue-directory .venue-map-choices[data-stage=tokyo]{grid-template-columns:1fr}
 .venue-directory .venue-map-item{display:flex;gap:4px;min-width:0}

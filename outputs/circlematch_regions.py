@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlencode
 
-from venues.geography import maps, parents as tokyo_parents, AREA_STAGES
+from venues.geography import maps, shapes as map_shapes, parents as tokyo_parents, AREA_STAGES
 
 ROOT = Path(__file__).resolve().parent
 ASSET_PATHS = {
@@ -169,7 +169,7 @@ def render(params, grouped, regions, path='/', error=False):
         amount = '取得失敗' if error else f'{counts[key]:,}団体'
         group = [e for e in entries if e['key'] == key]
         if group:
-            shapes.append(f'<a class="circle-map-shape{css}" {attrs} href="{href}" role="checkbox" aria-checked="{str(checked).lower()}" aria-label="{escape(key)} {amount}"><title>{escape(key)}</title>' + ''.join(f'<path d="{e["d"]}"/>' for e in group) + '</a>')
+            shapes.append(f'<a class="circle-map-shape{css}" {attrs} href="{href}" role="checkbox" aria-checked="{str(checked).lower()}" aria-label="{escape(key)} {amount}"><title>{escape(key)}</title>' + map_shapes(stage, group) + '</a>')
         detail = zoom(key)
         arrow = f'<a class="circle-map-zoom" href="{escape(destination(params, path, detail, places), quote=True)}" aria-label="{escape(key)}を詳しく選ぶ" title="{escape(key)}を詳しく選ぶ">&#8250;</a>' if detail else ''
         choices.append(f'<div class="circle-map-item"><a class="circle-map-choice{css}" {attrs} href="{href}" role="checkbox" aria-checked="{str(checked).lower()}"><span class="circle-map-check" aria-hidden="true">{"&#10003;" if checked else ""}</span><span>{escape(key)}</span><small>{amount}</small></a>{arrow}</div>')

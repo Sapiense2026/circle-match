@@ -72,5 +72,31 @@ class ListingCacheTests(IsolatedAppHttpCase):
                      '/?sport=never-log', '/?token=never-log', '/venues?' + 'x='*513]:
             stats.record(path, 200, 100, 'Mozilla/5.0')
         self.assertEqual([s['rows'][0]['listing'] for s in reports],
-                         ['home', 'db', 'venue_filter', 'events_or_region', 'other_query', 'other_query'])
+                         ['home', 'db', 'venue_filter', 'events_or_region', 'other_query', 'long_query'])
         self.assertNotIn('never-log', json.dumps(reports))
+
+    def test_map_geometry_round_trip_all_layers_and_filters(self):
+        from xml.etree import ElementTree
+        from venues.geography import maps, shapes
+        files, _ = self.app.shape_assets()
+        for stage, entries in maps()['maps'].items():
+            refs = ElementTree.fromstring('<g>' + shapes(stage, entries) + '</g>')
+            url = refs[0].attrib['href'].split('#')[0]
+            code, data, h = self.call(url)
+            self.assertEqual((code, data), (200, files[url]))
+            self.assertIn(hashlib.sha256(data).hexdigest(), url)
+            self.assertIn('max-age=31536000', h['Cache-Control'])
+            self.assertIn('image/svg+xml', h['Content-Type'])
+            self.assertEqual(self.call(url, method='POST')[0], 405)
+            paths = {e.attrib['id']: e.attrib['d'] for e in ElementTree.fromstring(data).iter()
+                     if e.tag.endswith('}path')}
+            self.assertEqual([paths[e.attrib['href'].split('#')[1]] for e in refs],
+                             [e['d'] for e in entries])
+        self.assertEqual(self.call('/assets/region-shapes.unknown.svg')[0], 404)
+        self.assertEqual(delivery.listing_policy('/?tab=db&places=A&c_map=japan'), ('db_map', 300))
+        self.assertEqual(delivery.listing_policy('/venues?v_map=tama'), ('venue_map', 3600))
+        self.assertEqual(delivery.listing_policy('/venues?v_map=tama&v_q=keyword'), ('keyword', None))
+        for target in ('/?tab=db', '/venues', '/?tab=db&c_map=kansai', '/venues?v_map=tokyo'):
+            code, page, _ = self.call(target)
+            self.assertEqual(code, 200)
+            self.assertIn(b'<use href="/assets/region-shapes.', page)

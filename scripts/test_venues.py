@@ -445,7 +445,16 @@ class VenueIntegrationTests(IsolatedAppHttpCase):
             soup = BeautifulSoup(page,'html.parser')
             panel = soup.select_one('.venue-region-panel')
             self.assertEqual(panel['data-stage'],stage)
-            self.assertGreater(len(panel.select('svg path')),0)
+            refs = panel.select('svg use')
+            self.assertGreater(len(refs), 0)
+            asset = refs[0]['href'].split('#')[0]
+            self.assertTrue(asset.startswith('/assets/region-shapes.'))
+            code, geometry, _ = self.request(asset)
+            self.assertEqual(code, 200)
+            for ref in refs:
+                url, fragment = ref['href'].split('#')
+                self.assertEqual(asset, url)
+                self.assertIn(f'<path id="{fragment}"'.encode(), geometry)
             if stage == 'japan':
                 link = panel.select_one('.venue-map-choice[href]')
             elif stage in {'kanto','tokyo'}:

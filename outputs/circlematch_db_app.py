@@ -30,6 +30,7 @@ import circlematch_settings as settings_ui
 import circlematch_club_ui as club_ui
 import circlematch_public_content as public_content
 import circlematch_regions as circle_regions
+from venues.geography import shape_assets
 import circlematch_invitations as invitations
 import circlematch_invitation_ui as invitation_ui
 import circlematch_contact_research as contact_research
@@ -5789,6 +5790,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 self.send_public(EVENT_STYLESHEET_BYTES, "text/css; charset=utf-8", max_age=31536000)
             elif parsed.path == DIRECTORY_SCRIPT_PATH:
                 self.send_public(DIRECTORY_SCRIPT_BYTES, "application/javascript; charset=utf-8", max_age=31536000)
+            elif parsed.path.startswith('/assets/region-shapes.') and parsed.path in shape_assets()[0]:
+                self.send_public(shape_assets()[0][parsed.path], "image/svg+xml", max_age=31536000)
             elif parsed.path in venues.ASSET_PATHS:
                 path, content_type = venues.ASSET_PATHS[parsed.path]
                 self.send_file(path, content_type)
@@ -6145,7 +6148,11 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
             handle_http(self)
             return
         parsed = urlparse(self.path)
-        if parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts", "/api/venues", EVENT_STYLESHEET_PATH, DIRECTORY_SCRIPT_PATH} or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS or parsed.path in club_ui.ASSET_PATHS:
+        if (parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts",
+                            "/api/venues", EVENT_STYLESHEET_PATH, DIRECTORY_SCRIPT_PATH}
+                or parsed.path.startswith('/assets/region-shapes.')
+                or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS
+                or parsed.path in club_ui.ASSET_PATHS):
             self.send_response(405)
             self.send_header("Allow", "GET")
             self.send_header("Content-Length", "0")

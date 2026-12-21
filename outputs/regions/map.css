@@ -24,9 +24,9 @@ html[data-cm-view=mobile] .circle-region-dialog{width:min(366px,calc(100% - 24px
 .circle-map-breadcrumbs a{display:inline-flex;align-items:center;min-height:44px;color:var(--brand,#0f7a62)}
 .circle-map-layout{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:24px;align-items:center}
 .circle-region-map{width:100%;height:280px;display:block}
-.circle-map-shape path{fill:#b8d7c9;stroke:#fff;stroke-width:1.2;vector-effect:non-scaling-stroke}
-.circle-map-shape:hover path,.circle-map-shape:focus path{fill:#14705b}
-.circle-map-shape.is-active path{fill:#c9613f}
+.circle-map-shape :is(path,use){fill:#b8d7c9;stroke:#fff;stroke-width:1.2;vector-effect:non-scaling-stroke}
+.circle-map-shape:hover :is(path,use),.circle-map-shape:focus :is(path,use){fill:#14705b}
+.circle-map-shape.is-active :is(path,use){fill:#c9613f}
 .circle-map-choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;max-height:280px;overflow:auto;padding:4px}
 .circle-map-choices[data-stage=japan],.circle-map-choices[data-stage=tokyo],.circle-map-choices[data-stage=kanto]{grid-template-columns:repeat(2,minmax(0,1fr))}
 .circle-map-item{display:flex;gap:4px;min-width:0}

@@ -1853,7 +1853,6 @@ def render_public_html(params=None, event_listing=False):
 <form id="eventFilters" class="filter-grid">{directory_hidden_context(params)}<input type="hidden" name="q" value="{html.escape(params.get('q', [''])[0], quote=True)}"><label class="event-filter">募集種別<select name="event_type" aria-label="募集種別"><option value="">全募集種別</option>{type_options}</select></label><label class="event-filter">開催日以降<input name="date_from" type="date" aria-label="開催日以降"></label><label class="event-filter">参加単位<select name="participation" aria-label="参加単位"><option value="">個人・チームすべて</option><option value="individual">個人参加</option><option value="team">チーム参加</option></select></label></form>
 <div id="eventList" class="event-grid">{event_markup}</div></section><section class="about"><h2>Circle Matchとは</h2><p>Circle Matchは、大学・社会人を問わずスポーツ活動の情報を集め、参加できる大会・イベントと、活動団体の情報を見つけやすくするサービスです。団体DBへの掲載と、主催者としての募集管理の権限は分けて扱います。</p></section>'''
         body = body.replace('<form id="eventFilters"', club_ui.search(params) + '<form id="eventFilters"', 1)
-        script = EVENT_HOME_SCRIPT.replace("__INITIAL_EVENTS__", script_json(initial_events)).replace("__INITIAL_ERROR__", script_json(initial_error)).replace("__TAB__", script_json(tab)).replace("__AUDIENCE__", script_json(audience))
     else:
         shared_head = render_directory_context(params, tab)
         try:
@@ -1878,22 +1877,22 @@ def render_public_html(params=None, event_listing=False):
         body = body.replace('<a class="button" href="' + ('/circles' if audience == 'university' else '/social/circles') + '">詳細検索</a>', circle_regions.control(scoped, REGION_GROUPS) + '<a class="button" href="' + ('/circles' if audience == 'university' else '/social/circles') + '">詳細検索</a>', 1)
         body = body.replace('<div id="dbList"', render_circle_region_map(scoped, include_control=False) + '<div id="dbPagerTop" class="db-pager">' + pager + '</div><div id="dbList"').replace('</section><section class="about">', '<div id="dbPager" class="db-pager">' + pager + '</div></section><section class="about">')
         body = circle_regions.RESOURCES + body
-        script = EVENT_HOME_SCRIPT.replace("__INITIAL_EVENTS__", "[]").replace("__INITIAL_ERROR__", script_json(db_error)).replace("__TAB__", script_json(tab)).replace("__AUDIENCE__", script_json(audience)).replace("__INITIAL_CIRCLES__", script_json(initial_circles)).replace("__INITIAL_DB_STATS__", script_json(db_stats))
     if tab == "db":
         body = body.replace(tabs, tabs + club_ui.sport_rail(params, tab), 1)
         body = body.replace('<div class="db-summary">', '<p class="context-notice">交流したい団体に、イベントへの招待や練習試合の相談を渡せます。<a href="/invitations">自分の交流招待を確認する</a></p><div class="db-summary">', 1)
         body += '<p class="cm-source-note">掲載は活動中・募集中・団体の公認を保証しません。<a href="/guides/circle-database-guide">活動日・会費・掲載元を確認する</a></p>'
     page_title = (sport + "の" if sport else "") + ("大会・イベント" if tab == "events" else "サークルDB")
-    script = script.replace('__CLUB_SPORTS__', script_json({name: image for name, _label, image in club_ui.SPORTS[1:]}))
+    # The DB rows and totals are already rendered. Keep them in place until
+    # filters change, without shipping every row twice more in inline JSON.
+    script = (f'<script>const pageTab={script_json(tab)}, pageAudience={script_json(audience)}, '
+              f'initialEvents={script_json(initial_events if tab == "events" else [])}, '
+              f'initialError={script_json(initial_error if tab == "events" else db_error)};</script>'
+              f'<script src="{DIRECTORY_SCRIPT_PATH}"></script>')
     page = event_shell(page_title, body, DIRECTORY_CONTEXT_SCRIPT + script)
     return (page.replace("__EVENT_TAB__", "active" if tab == "events" else "").replace("__DB_TAB__", "active" if tab == "db" else "").replace("__EVENT_TAB_URL__", html.escape(event_url, quote=True)).replace("__DB_TAB_URL__", html.escape(db_url, quote=True)).replace("__POST_URL__", html.escape(post_url, quote=True))).encode("utf-8")
 
 
-EVENT_HOME_SCRIPT = r"""
-<script>
-  const pageTab=__TAB__, pageAudience=__AUDIENCE__, initialEvents=__INITIAL_EVENTS__, initialError=__INITIAL_ERROR__;
-  const initialCircles=typeof __INITIAL_CIRCLES__==='undefined'?[]:__INITIAL_CIRCLES__;
-  const initialDbStats=typeof __INITIAL_DB_STATS__==='undefined'?{}:__INITIAL_DB_STATS__;
+DIRECTORY_SCRIPT_BYTES = r"""
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
   const qs=()=>new URLSearchParams(location.search);
   const formatDate=v=>v?esc(String(v).replaceAll('-','/')):'日時未定';
@@ -1937,7 +1936,6 @@ EVENT_HOME_SCRIPT = r"""
     const form=document.getElementById('dbFilters'),list=document.getElementById('dbList');if(!form)return;
     restoreFilters(form);syncLinks();let request=0,timer;
     function render(rows){list.innerHTML=rows.length?rows.map(circleRow).join(''):'<div class="empty">条件に合う団体はありません。検索条件を変えてください。</div>'}
-    if(initialError)list.innerHTML=`<div class="error-box">${esc(initialError)}</div>`;else render(initialCircles);
     function pager(total){const page=Math.max(1,Number(qs().get('page'))||1),link=(p,label)=>{const query=qs();query.set('page',p);return `<a class="button" href="/?${esc(query.toString())}#dbList">${label}</a>`};const markup=(page>1?link(page-1,'前へ'):'')+`<span role="status">${Math.min((page-1)*24+1,total)}〜${Math.min(page*24,total)}件 / 全${total}件</span>`+(page*24<total?link(page+1,'次へ'):'');for(const id of ['dbPager','dbPagerTop'])document.getElementById(id).innerHTML=markup}
     const sync=async(resetPage=true)=>{clearTimeout(timer);updateUrl(form,resetPage!==false);const latest=++request;try{const query=new URLSearchParams(new FormData(form));query.set('audience',pageAudience);query.set('offset',String((Math.max(1,Number(qs().get('page'))||1)-1)*24));const [data,stats]=await Promise.all([getJson('/api/circles?limit=24&'+query.toString()),getJson('/api/circle-stats?'+query.toString())]);if(latest!==request)return;render(data);pager(stats.circles);for(const [key,id] of Object.entries({prefectures:'dbPrefectures',universities:'dbUniversities',circles:'dbCircles'})){const node=document.getElementById(id);if(node)node.textContent=stats[key]??0}}catch(e){if(latest===request){list.innerHTML=`<div class="error-box">${esc(e.message)}</div>`;for(const id of ['dbPrefectures','dbUniversities','dbCircles'])document.getElementById(id).textContent='取得失敗'}}};
     form.addEventListener('input',()=>{clearTimeout(timer);timer=setTimeout(()=>{sync();document.dispatchEvent(new Event('circle-filters-updated'))},220)});form.addEventListener('change',()=>{sync();document.dispatchEvent(new Event('circle-filters-updated'))});form.addEventListener('submit',e=>{e.preventDefault();sync();document.dispatchEvent(new Event('circle-filters-updated'))});
@@ -1945,8 +1943,8 @@ EVENT_HOME_SCRIPT = r"""
     window.addEventListener('popstate',()=>{restoreFilters(form);sync(false)});
   }
   if(pageTab==='events')bootEvents();else bootDb();
-</script>
-"""
+""".replace('__CLUB_SPORTS__', script_json({name: image for name, _label, image in club_ui.SPORTS[1:]})).encode("utf-8")
+DIRECTORY_SCRIPT_PATH = "/assets/directory." + hashlib.sha256(DIRECTORY_SCRIPT_BYTES).hexdigest() + ".js"
 
 
 def event_page(title, body, script="", tab="events", post_url="/events/new"):
@@ -5394,7 +5392,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                                   GUIDE_PAGES.get(unquote(event_path.removeprefix('/guides/'))) if event_path.startswith('/guides/') else None)
         body = public_content.apply_ad_policy(body, self.path, status, ADSENSE_HEAD, event)
         if (status == 200 and delivery.public_document(self.path)
-                and not self.headers.get('Cookie') and not self.headers.get('Authorization')):
+                and 'Cookie' not in self.headers and 'Authorization' not in self.headers):
             self.send_anonymous_listing(body)
             return
         self.send_response(status)
@@ -5789,6 +5787,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                     self.send_public(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8'), 'application/json; charset=utf-8')
             elif parsed.path == EVENT_STYLESHEET_PATH:
                 self.send_public(EVENT_STYLESHEET_BYTES, "text/css; charset=utf-8", max_age=31536000)
+            elif parsed.path == DIRECTORY_SCRIPT_PATH:
+                self.send_public(DIRECTORY_SCRIPT_BYTES, "application/javascript; charset=utf-8", max_age=31536000)
             elif parsed.path in venues.ASSET_PATHS:
                 path, content_type = venues.ASSET_PATHS[parsed.path]
                 self.send_file(path, content_type)
@@ -6145,7 +6145,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
             handle_http(self)
             return
         parsed = urlparse(self.path)
-        if parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts", "/api/venues"} or parsed.path == EVENT_STYLESHEET_PATH or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS or parsed.path in club_ui.ASSET_PATHS:
+        if parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts", "/api/venues", EVENT_STYLESHEET_PATH, DIRECTORY_SCRIPT_PATH} or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS or parsed.path in club_ui.ASSET_PATHS:
             self.send_response(405)
             self.send_header("Allow", "GET")
             self.send_header("Content-Length", "0")

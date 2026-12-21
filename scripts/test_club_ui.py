@@ -91,7 +91,11 @@ class ClubUITests(IsolatedAppHttpCase):
         page = self.request('/events?' + urlencode({'q':'<script>alert(1)</script>'}))[1].decode()
         self.assertNotIn('value="<script>', page)
         self.assertIn('name="q" value="&lt;script&gt;', page)
-        self.assertIn('clubPhoto(e.sport_category)', page)
+        self.assertIn(f'src="{self.app.DIRECTORY_SCRIPT_PATH}"', page)
+        status, script, _ = self.request(self.app.DIRECTORY_SCRIPT_PATH)
+        self.assertEqual(status, 200)
+        self.assertIn(b'clubPhoto(e.sport_category)', script)
+        self.assertNotIn(b'__CLUB_SPORTS__', script)
         self.assertNotIn('__CLUB_SPORTS__', page)
 
     def test_assets_and_mutating_methods_are_bounded(self):

@@ -7,7 +7,7 @@ import json
 import os
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlsplit
 
 PUBLIC_LISTINGS = {'/', '/events', '/venues', '/circles', '/social', '/social/circles',
                    '/sports', '/social/sports', '/regions', '/guides'}
@@ -38,6 +38,39 @@ def public_document(path):
     parts = path.split('/')
     return (path in PUBLIC_LISTINGS or path in PUBLIC_INFORMATION
             or (len(parts) == 3 and parts[1] in {'circles', 'guides'} and bool(parts[2])))
+
+
+DIRECTORY_FILTERS = {'sport', 'region', 'prefecture', 'audience', 'tab', 'page'}
+VENUE_FILTERS = {'area', 'municipality', 'sort', 'page', 'places', 'facility_kind',
+                 'venue_type', 'operator_type', 'registration', 'open_from', 'open_until',
+                 'night_lighting', 'indoor', 'show_suspended', 'map', 'price_status', 'price_max'}
+
+
+def listing_policy(target):
+    """Return a bounded diagnostic label and optional edge TTL. Never change the cache key."""
+    url = urlsplit(target)
+    if url.path not in {'/', '/venues'}:
+        return 'other', None
+    if not url.query:
+        return ('home', 300) if url.path == '/' else ('venues', 3600)
+    if len(url.query) > 1024:
+        return 'other_query', None
+    try:
+        pairs = parse_qsl(url.query, keep_blank_values=True, max_num_fields=32,
+                          strict_parsing=True, errors='strict')
+    except ValueError:
+        return 'other_query', None
+    query = dict(pairs)
+    if len(query) != len(pairs):
+        return 'other_query', None
+    if url.path == '/venues':
+        if all(k in DIRECTORY_FILTERS or k.removeprefix('v_') in VENUE_FILTERS for k in query):
+            return 'venue_filter', 3600
+    elif query.keys() <= DIRECTORY_FILTERS:
+        if query.get('tab') == 'db':
+            return 'db', 300
+        return 'events_or_region', None
+    return 'other_query', None
 
 
 def accepts_gzip(header):
@@ -176,9 +209,10 @@ class DeliveryStats:
         decision = decision if decision in GUARD_DECISIONS else 'not_target'
         encoding = encoding if encoding in DELIVERY_ENCODINGS else 'other'
         limit = limit if limit in LIMIT_REASONS else 'none'
+        listing, _ = listing_policy(path)
         with self.lock:
             key = (route_group(path), int(status), client_group(user_agent),
-                   crawler_kind(user_agent), decision, encoding, limit, host_group(host))
+                   crawler_kind(user_agent), decision, encoding, limit, host_group(host), listing)
             self.rows[key][0] += 1
             self.rows[key][1] += max(0, int(size))
             duration_ms = max(0, int(duration_ms))
@@ -193,7 +227,7 @@ class DeliveryStats:
                                 'duration_ms_total': value[2], 'duration_ms_max': value[3],
                                 'slow_requests': value[4],
                                 'crawler': key[3], 'guard': key[4],
-                                'encoding': key[5], 'limit': key[6], 'host': key[7]}
+                                'encoding': key[5], 'limit': key[6], 'host': key[7], 'listing': key[8]}
                                for key, value in sorted(self.rows.items())]}
             self.rows.clear()
             self.since = self.clock()
@@ -353,7 +387,7 @@ class DeliveryMixin:
         super().end_headers()
         self._delivery_body = True
 
-    def send_public(self, body, content_type, max_age=300, encoding=None, vary=None):
+    def send_public(self, body, content_type, max_age=300, encoding=None, vary=None, edge_age=None):
         if content_type.partition(';')[0] in COMPRESSIBLE_TYPES:
             varies = [value.strip() for value in (vary or '').split(',') if value.strip()]
             if 'accept-encoding' not in {value.lower() for value in varies}:
@@ -366,6 +400,8 @@ class DeliveryMixin:
         same = unchanged(self.headers.get('If-None-Match', ''), tag)
         self.send_response(304 if same else 200)
         self.send_header('Cache-Control', f'public, max-age={max_age}, must-revalidate')
+        if edge_age is not None:
+            self.send_header('CDN-Cache-Control', f'public, max-age={edge_age}, must-revalidate')
         self.send_header('ETag', tag)
         if vary:
             self.send_header('Vary', vary)
@@ -381,8 +417,13 @@ class DeliveryMixin:
     def send_anonymous_listing(self, body):
         # Profile contact consent/visibility must be rechecked on each request.
         max_age = 0 if urlsplit(self.path).path.startswith('/circles/') else 60
+        edge_age = None
+        if (self.command == 'GET' and 'Cookie' not in self.headers
+                and 'Authorization' not in self.headers
+                and '取得できませんでした'.encode() not in body):
+            _, edge_age = listing_policy(self.path)
         self.send_public(body, 'text/html; charset=utf-8', max_age=max_age,
-                         vary='Cookie, Authorization, Accept-Encoding')
+                         vary='Cookie, Authorization, Accept-Encoding', edge_age=edge_age)
 
     def observed_client(self):
         return client_address(self.client_address[0], self.headers.get('X-Forwarded-For', ''),

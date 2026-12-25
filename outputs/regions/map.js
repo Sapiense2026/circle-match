@@ -7,7 +7,7 @@
   const current=()=>new URL(location.href);
   function toggle(place){
     const parents=item=>{const result=[];while(state.parents[item]){item=state.parents[item];result.push(item)}return result};
-    return draft.selected.includes(place)?draft.selected.filter(p=>p!==place):draft.selected.filter(p=>!parents(place).includes(p)&&!parents(p).includes(place)).concat(place);
+    return draft.selected.includes(place)?draft.selected.filter(p=>p!==place):draft.selected.filter(p=>!parents(place).includes(p)&&!parents(p).includes(place)).concat(place).sort();
   }
   function paint(){
     const places=draft?.selected||state.selected;
@@ -62,7 +62,7 @@
       const hadFocus=picker.contains(document.activeElement);
       const focusPlace=focused?.dataset.place;
       picker.replaceWith(next);picker=next;state=JSON.parse(picker.dataset.state);
-      if(draft)draft={selected:[...state.selected],stage:state.stage};
+      if(draft)draft.stage=state.stage;
       else committed={selected:[...state.selected],stage:state.stage};
       if(same)picker.querySelector('.circle-map-choices').scrollTop=scroll;
       if(focusPlace){const candidates=[...picker.querySelectorAll('.circle-map-choice')];candidates.find(el=>el.dataset.place===focusPlace)?.focus({preventScroll:true})}
@@ -78,15 +78,18 @@
     }finally{if(latest===request)picker.removeAttribute('aria-busy')}
   }
   document.addEventListener('click',event=>{
-    const link=event.target.closest('#circle-region-picker a[href]');
-    if(!link||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||link.target==='_blank')return;
+    const link=event.target.closest('#circle-region-picker a[href],#circle-region-picker button[data-place]');
+    if(!link||(!link.dataset.place&&(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||link.target==='_blank')))return;
     event.preventDefault();
     if(!draft)return;
-    const target=new URL(link.href);
-    draft.stage=target.searchParams.get('c_map')||state.stage;
     if(link.dataset.place||link.classList.contains('circle-region-clear')){
       draft.selected=link.dataset.place?toggle(link.dataset.place):[];
+      // Counts ignore place selection. No request per toggle, even during
+      // a slow zoom. The response above must not overwrite the new draft.
+      paint();return;
     }
+    const target=new URL(link.getAttribute('href'),location.href);
+    draft.stage=target.searchParams.get('c_map')||state.stage;
     paint();refresh();
   });
   opener.addEventListener('click',()=>{
@@ -96,7 +99,10 @@
   document.getElementById('circle-region-close').addEventListener('click',()=>dialog.close());
   document.getElementById('circle-region-done').addEventListener('click',()=>{
     if(!draft)return;
-    const url=current();url.searchParams.set('places',draft.selected.join(','));url.searchParams.set('c_map',draft.stage);
+    const url=current();
+    if(draft.selected.length)url.searchParams.set('places',draft.selected.join(','));
+    else url.searchParams.delete('places');
+    url.searchParams.set('c_map',draft.stage);
     for(const key of ['region','prefecture','page'])url.searchParams.delete(key);url.hash='';
     if(url.href!==location.href)history.pushState(null,'',url.pathname+url.search);
     committed={selected:[...draft.selected],stage:draft.stage};state={...state,...committed};draft=null;paint();syncFields();dialog.close();

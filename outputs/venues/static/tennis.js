@@ -25,7 +25,7 @@
     while(placeParents[place]) {place=placeParents[place];result.push(place);}
     return result;
   }
-  function getPlaces() {return [...$('#venue-places-filter').selectedOptions].map(option=>option.value);}
+  function getPlaces() {return [...$('#venue-places-filter').selectedOptions].map(option=>option.value).sort();}
   function setPlaces(places) {
     const field=$('#venue-places-filter');
     for(const place of places) if(![...field.options].some(option=>option.value===place)) field.add(new Option(place,place));
@@ -58,7 +58,7 @@
   function togglePlace(place) {
     if(!regionDraft) return;
     regionDraft.places=regionDraft.places.includes(place) ? regionDraft.places.filter(item=>item!==place)
-      : [...regionDraft.places.filter(item=>!ancestors(place).includes(item)&&!ancestors(item).includes(place)),place];
+      : [...regionDraft.places.filter(item=>!ancestors(place).includes(item)&&!ancestors(item).includes(place)),place].sort();
     previewRegion();
   }
 
@@ -406,13 +406,19 @@
 
   $("#venue-court-filters").addEventListener("submit",event => {if(!state.loaded)return;event.preventDefault();clearTimeout(searchTimer);applyFilters();});
   $("#venue-court-filters").addEventListener("input",event => {
+    if(!["q","price_max"].includes(event.target.name))return;
     clearTimeout(searchTimer);
     if (state.loaded) persistUrlFilters(readFilters());
-    if (event.target.name === "q") searchTimer = setTimeout(applyFilters,150);
+    if(event.target.name==="q")searchTimer=setTimeout(applyFilters,150);
     else applyFilters();
   });
-  $("#venue-court-filters").addEventListener("change",()=>{clearTimeout(searchTimer);applyFilters();});
-  $("#venue-sort").addEventListener("change",()=>applyFilters());
+  $("#venue-court-filters").addEventListener("change",event=>{
+    // A keyword blur fires before the reset button click. A second load here
+    // would hide the button before that click reaches it.
+    if (["q","price_max"].includes(event.target.name) || event.target.id==="venue-sort") return;
+    clearTimeout(searchTimer);applyFilters();
+  });
+  $("#venue-sort").addEventListener("change",()=>{clearTimeout(searchTimer);applyFilters()});
   directory.addEventListener('input',event=>{
     if(event.target.matches('[name="name"][form]')) {clearTimeout(searchTimer);searchTimer=setTimeout(()=>applyFilters(true,true),150);}
   });
@@ -508,7 +514,7 @@
     const link = event.target.closest('a');
     if (!link || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (link.closest('#venue-region-selector')) {
-      const target = new URL(link.href), url = currentUrl();
+      const target = new URL(link.getAttribute('href'),location.href), url = currentUrl();
       if (!url || target.origin !== url.origin || target.pathname !== '/venues') return;
       event.preventDefault();
       if(link.dataset.place) togglePlace(link.dataset.place);

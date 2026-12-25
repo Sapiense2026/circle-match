@@ -2,7 +2,7 @@
 from collections import Counter
 from html import escape
 from urllib.parse import urlencode
-from .geography import maps, shapes, value, selection, toggle, ancestors, AREA_STAGES, PREFECTURES
+from .geography import maps, shapes, value, selection, toggle, ancestors, AREA_STAGES, PREFECTURES, canonical_places
 
 STAGES = {'japan': '日本', 'kanto': '関東', 'tokyo': '東京都',
           'wards': '23区', 'tama': '多摩', 'islands': '島しょ'}
@@ -33,13 +33,18 @@ def target(stage, key):
     return (stage, STAGES[stage], key)
 
 
-def destination(params, stage, area='', municipality='', places=None):
+def map_context(params, stage):
     query = {k: v[0] if isinstance(v, list) else v for k, v in params.items()
              if k not in {'area', 'municipality', 'v_area', 'v_municipality', 'v_map', 'map', 'v_page', 'places', 'v_places'}}
     query['v_map'] = stage
+    return query
+
+
+def destination(params, stage, area='', municipality='', places=None):
+    query = map_context(params, stage)
     selected = selection(params) if places is None else places
     if selected:
-        query['v_places'] = ','.join(selected)
+        query['v_places'] = ','.join(canonical_places(selected))
     return '/venues?' + urlencode(query)
 
 
@@ -66,7 +71,13 @@ def render(params, rows):
         attrs = (f'class="{cls}" data-region="{escape(key, quote=True)}" aria-label="{escape(label, quote=True)}"')
         if disabled:
             return 'g', attrs + ' aria-disabled="true"'
-        href = destination(params, stage, places=toggle(selected, key)) if selectable else destination(params, *dest)
+        # Keep single-area deep links. Multiple selections use the real multi-select
+        # in the no-JS filter form, and the map handler in the interactive picker.
+        if selectable:
+            places = toggle(selected, key)
+            href = '#venue-places-filter' if len(places) > 1 else destination(params, stage, places=places)
+        else:
+            href = destination(params, *dest)
         if selectable:
             attrs += f' data-place="{escape(key, quote=True)}" role="checkbox" aria-checked="{str(active).lower()}"'
         return 'a', attrs + f' href="{escape(href, quote=True)}"'
@@ -87,13 +98,22 @@ def render(params, rows):
         active = ' is-active' if checked else ''
         checkbox = f'<label class="venue-map-choice{active}" data-region="{escape(key, quote=True)}"><input type="checkbox" data-place="{escape(key, quote=True)}"{checked}><span>{escape(key)}</span><small>{count(key):,}施設</small></label>'
         zoom = f'<a class="venue-map-zoom" href="{escape(destination(params, *dest), quote=True)}" aria-label="{escape(key)}を詳しく選ぶ" title="{escape(key)}を詳しく選ぶ">&#8250;</a>' if dest and stage in {'kanto', 'tokyo'} else ''
-        fallback = f'<noscript><a class="venue-map-choice" href="{escape(destination(params, stage, places=toggle(selected, key)), quote=True)}">{escape(key)}</a></noscript>'
-        choices.append(f'<div class="venue-map-item">{checkbox}{zoom}{fallback}</div>')
+        updated = toggle(selected, key)
+        if len(updated) <= 1:
+            href = escape(destination(params, stage, places=updated), quote=True)
+            fallback = f'<a class="venue-map-choice" href="{href}">{escape(key)}</a>'
+        else:
+            value = escape(','.join(canonical_places(updated)), quote=True)
+            fallback = f'<button class="venue-map-choice" type="submit" form="venue-place-filter" name="v_places" value="{value}">{escape(key)}</button>'
+        choices.append(f'<div class="venue-map-item">{checkbox}{zoom}<noscript>{fallback}</noscript></div>')
     trail = ['japan', 'kanto', 'tokyo'] + ([stage] if stage not in {'japan', 'kanto', 'tokyo'} else [])
     trail = trail[:trail.index(stage)+1]
     separator = '<span class="venue-map-separator" aria-hidden="true">/</span>'
     breadcrumbs = separator.join(f'<a href="{escape(destination(params, key, STAGES[key] if key in AREA_STAGES.values() else ""), quote=True)}"' + (' aria-current="page"' if key == stage else '') + f'>{STAGES[key]}</a>' for key in trail)
+    context = ''.join(f'<input type="hidden" name="{escape(k, quote=True)}" value="{escape(str(v), quote=True)}">'
+                      for k, v in map_context(params, stage).items())
     return f'''<section class="venue-region-panel" aria-labelledby="venue-region-heading" data-stage="{stage}">
+<noscript><form id="venue-place-filter" method="get" action="/venues" hidden>{context}</form></noscript>
 <div class="venue-region-heading"><h3 id="venue-region-heading">地域から探す</h3><nav class="venue-map-breadcrumbs" aria-label="選択した地域">{breadcrumbs}</nav></div>
 <div class="venue-map-layout"><div class="venue-map-wrap"><svg class="venue-region-map" viewBox="0 0 640 320" role="group" aria-label="{STAGES[stage]}の地域選択地図">{''.join(paths)}</svg></div><div class="venue-map-choices" data-stage="{stage}" aria-label="{STAGES[stage]}の地域候補">{''.join(choices)}</div></div>
 <p class="venue-map-credit"><a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener noreferrer">国土数値情報（行政区域）</a>を加工。境界は2021年版。掲載対象は東京都です。</p></section>'''

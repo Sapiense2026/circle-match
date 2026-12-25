@@ -190,6 +190,7 @@ body.venue-modal-open{overflow:hidden}
  .venue-directory .venue-map-choices{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media(max-width:640px){
+ .venue-directory :is(button,select,input,a){scroll-margin-block:80px 96px}
  .venue-directory .venue-registration-guides>ul{grid-template-columns:1fr}
  .venue-directory .venue-intro{margin:8px 0 16px}
  .venue-directory .venue-intro .venue-coverage-note,.venue-directory .venue-results-note{display:none}

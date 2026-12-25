@@ -741,7 +741,10 @@ class VenueIntegrationTests(IsolatedAppHttpCase):
         for places in ('新宿区,渋谷区',['新宿区','渋谷区']):
             params = {'places':places}
             self.assertEqual({r['id'] for r in filter_catalog(rows,params)},{r['id'] for r in expected})
-            page = BeautifulSoup(self.request('/venues?' + urlencode(params,doseq=True))[1].decode(),'html.parser')
+            code, _, headers = self.request('/venues?' + urlencode(params,doseq=True))
+            self.assertEqual(code, 302)
+            self.assertEqual(headers['Location'], '/venues?' + urlencode({'v_places':'新宿区,渋谷区'}))
+            page = BeautifulSoup(self.request(headers['Location'])[1].decode(),'html.parser')
             self.assertEqual(page.select_one('#venue-result-count').get_text(),f'{len(expected):,} 件')
             self.assertEqual(len(page.select('.venue-map-shape.is-active')),2)
             self.assertEqual([o['value'] for o in page.select('#venue-places-filter option[selected]')],['新宿区','渋谷区'])
@@ -755,7 +758,7 @@ class VenueIntegrationTests(IsolatedAppHttpCase):
         self.assertEqual(len(filter_catalog(rows,{'v_places':'東京都,埼玉県'})),len(filter_catalog(rows,{})))
         combined=filter_catalog(rows,{'v_places':'新宿区,渋谷区','v_booking_channel':'web'})
         self.assertTrue(all(r['municipality'] in {'新宿区','渋谷区'} and 'web' in r['booking_channels'] for r in combined))
-        page = BeautifulSoup(self.request('/venues?' + urlencode({'places':['新宿区','渋谷区']},doseq=True))[1].decode(),'html.parser')
+        page = BeautifulSoup(self.request('/venues?' + urlencode({'v_places':'新宿区,渋谷区'}))[1].decode(),'html.parser')
         self.assertEqual(page.select_one('#directoryContext input[name="v_places"]')['value'],'新宿区,渋谷区')
 
     def test_region_hierarchy_refines_only_the_selected_parent(self):

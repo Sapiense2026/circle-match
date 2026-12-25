@@ -49,13 +49,20 @@ def value(params, key):
     return (item[0] if isinstance(item, (tuple, list)) and item else item) or ''
 
 
+def canonical_places(parts):
+    """Share one order with JS Array.sort(). Preserve the original first-100 limit."""
+    if isinstance(parts, str):
+        parts = [parts]
+    items = dict.fromkeys(item.strip()[:80] for part in parts if isinstance(part, str)
+                          for item in part.split(',') if item.strip())
+    return sorted(list(items)[:100], key=lambda item: item.encode('utf-16-be'))
+
+
 def selection(params):
     params = params or {}
     if 'v_places' in params or 'places' in params:
         raw = params.get('v_places', params.get('places', ''))
-        parts = raw if isinstance(raw, (tuple, list)) else [raw]
-        return list(dict.fromkeys(token.strip()[:80] for part in parts if isinstance(part, str)
-                                 for token in part.split(',') if token.strip()))[:100]
+        return canonical_places(raw)
     return [value(params, 'municipality') or value(params, 'area')] if value(params, 'municipality') or value(params, 'area') else []
 
 

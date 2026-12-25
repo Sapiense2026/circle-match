@@ -30,7 +30,7 @@ import circlematch_settings as settings_ui
 import circlematch_club_ui as club_ui
 import circlematch_public_content as public_content
 import circlematch_regions as circle_regions
-from venues.geography import shape_assets
+from venues.geography import canonical_places, shape_assets
 import circlematch_invitations as invitations
 import circlematch_invitation_ui as invitation_ui
 import circlematch_contact_research as contact_research
@@ -1645,6 +1645,36 @@ def safe_public_source(value):
         return parsed.scheme in {"http", "https"} and bool(parsed.hostname) and not parsed.username
     except ValueError:
         return False
+
+
+def canonical_region_target(parsed, query):
+    """Collapse legacy selections before performing an expensive directory query.
+
+    Restrict redirects to public search parameters. Do not reconstruct callback
+    URLs, tracking links, API requests or any other non-listing routes.
+    """
+    if parsed.scheme or parsed.netloc or parsed.params or len(parsed.query) > 8192:
+        return None
+    venue = parsed.path == '/venues'
+    if not (venue or parsed.path in ('/circles', '/social/circles')
+            or (parsed.path == '/' and query.get('tab') == ['db'])):
+        return None
+    key = 'v_places' if venue else 'places'
+    parts = query.get(key, query.get('places'))
+    if not parts:
+        return None
+    allowed = delivery.DIRECTORY_FILTERS | {'q', 'sort', 'status', 'organization_type'}
+    if venue:
+        fields = delivery.VENUE_FILTERS | {'q', 'name'}
+        allowed |= fields | {'v_' + k for k in fields}
+    if not query.keys() <= allowed:
+        return None
+    normalized = ','.join(canonical_places(parts))
+    if not normalized or (query.get(key) == [normalized] and not (venue and 'places' in query)):
+        return None
+    params = {k: v for k, v in query.items() if k not in ('places', 'v_places')}
+    params[key] = normalized
+    return parsed.path + '?' + urlencode(params, doseq=True)
 
 
 def render_db_pager(params, page, total):
@@ -5746,6 +5776,13 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 query.pop("page", None)
                 self.redirect(parsed.path + ("?" + urlencode(query, doseq=True) if query else ""))
                 return
+            if target := canonical_region_target(parsed, query):
+                self.send_response(302)
+                self.send_header('Location', target)
+                self.send_header('Cache-Control', 'private, no-store')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return
             if parsed.path == "/":
                 if query.get("tab", [""])[0] == "venues":
                     query.pop("tab", None)
@@ -6642,7 +6679,7 @@ def render_circle_region_map(params, path='/', include_control=True):
     except Exception as exc:
         log(f'circle map SSR failed: {type(exc).__name__}: {exc}')
         markup = circle_regions.render(params, [], REGION_GROUPS, path, error=True)
-    return (circle_regions.control(params, REGION_GROUPS) if include_control else '') + circle_regions.dialog(markup)
+    return (circle_regions.control(params, REGION_GROUPS) if include_control else '') + circle_regions.dialog(markup, params, REGION_GROUPS, path)
 
 
 def circle_query_stats(params):

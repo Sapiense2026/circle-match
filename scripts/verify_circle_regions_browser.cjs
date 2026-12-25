@@ -37,8 +37,11 @@ async function pick(page,place){await page.locator('.circle-map-choice').filter(
       if(modern)assert.deepEqual(await page.locator('nav[aria-label="主要機能"] a').allTextContents(),['大会・イベント','会場予約','サークルDB']);
       const original=page.url(),count=modern?'#dbCircles':'#circleCount',before=await page.locator(count).textContent();
       await open(page);
-      await pick(page,'新宿区');await pick(page,'渋谷区');
+      const mapRequests=[];
+      page.on('request',r=>{if(new URL(r.url()).pathname==='/api/circle-map')mapRequests.push(r.url())});
+      await pick(page,'渋谷区');await pick(page,'新宿区');
       assert.deepEqual(await selected(page),['新宿区','渋谷区']);
+      assert.equal(mapRequests.length,0);
       assert.equal(page.url(),original);
       assert.equal(await page.locator(count).textContent(),before);
       assert.equal(await page.locator('.circle-map-shape.is-active').count(),2);
@@ -65,17 +68,17 @@ async function pick(page,place){await page.locator('.circle-map-choice').filter(
       assert.equal(page.url(),committed);
       await open(page);await page.locator('.circle-map-breadcrumbs').getByRole('link',{name:'関東',exact:true}).click();await ready(page);
       await pick(page,'東京都');await pick(page,'埼玉県');
-      assert.deepEqual(await selected(page),['東京都','埼玉県']);
+      assert.deepEqual(await selected(page),['埼玉県','東京都']);
       await apply(page);
       if(modern){
         await page.locator('#directoryContext [name=sport]').selectOption('テニス');await page.waitForURL(url=>url.searchParams.get('sport')==='テニス');await ready(page);
-        assert.deepEqual(await selected(page),['東京都','埼玉県']);
+        assert.deepEqual(await selected(page),['埼玉県','東京都']);
         await page.locator('.db-toggle a').filter({hasText:audience==='university'?'社会人':'大学'}).click();await ready(page);
-        assert.deepEqual(await selected(page),['東京都','埼玉県']);
+        assert.deepEqual(await selected(page),['埼玉県','東京都']);
       }else{
         await page.locator('#q').fill('no-circle-map-result-xyz');
         await page.waitForFunction(()=>document.querySelector('#circleCount').textContent==='0');
-        assert.deepEqual(await selected(page),['東京都','埼玉県']);
+        assert.deepEqual(await selected(page),['埼玉県','東京都']);
       }
       assert.deepEqual(errors,[]);
       results.push({width,pathname,audience,matched:expected.circles});await page.close();
@@ -114,6 +117,8 @@ async function pick(page,place){await page.locator('.circle-map-choice').filter(
     const previous=failed.url();
     await failed.route('**/api/circle-map*',route=>route.abort());
     await failed.locator('.circle-map-choice').filter({hasText:'新宿区'}).click();
+    // Only navigation across the map now needs a network response.
+    await failed.locator('.circle-map-breadcrumbs [aria-current="page"]').click();
     await failed.locator('#circle-region-error').waitFor();
     assert.equal(failed.url(),previous);
     await failed.unroute('**/api/circle-map*');

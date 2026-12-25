@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 from urllib.parse import urlencode
 
-from venues.geography import maps, shapes as map_shapes, parents as tokyo_parents, AREA_STAGES
+from venues.geography import maps, shapes as map_shapes, parents as tokyo_parents, AREA_STAGES, canonical_places
 
 ROOT = Path(__file__).resolve().parent
 ASSET_PATHS = {
@@ -33,8 +33,7 @@ def hierarchy(regions):
 
 def selected(params, regions):
     if 'places' in params:
-        parts = params['places'] if isinstance(params['places'], (list, tuple)) else [params['places']]
-        return list(dict.fromkeys(p.strip()[:80] for part in parts for p in part.split(',') if p.strip()))[:100]
+        return canonical_places(params['places'])
     if value(params, 'prefecture'):
         return [value(params, 'prefecture')]
     region = regions.get(value(params, 'region'))
@@ -99,9 +98,15 @@ def stage_for(params, regions):
     return 'japan'
 
 
+def map_context(params, stage):
+    return {**{k: value(params, k) for k in ('tab', 'audience', 'q', 'sport', 'status', 'sort', 'organization_type')
+               if value(params, k)}, 'c_map': stage}
+
+
 def destination(params, path, stage, places):
-    query = {k: v for k, v in params.items() if k in {'tab', 'audience', 'q', 'sport', 'status', 'sort', 'organization_type'}}
-    query.update(c_map=stage, places=','.join(places))
+    query = map_context(params, stage)
+    if places:
+        query['places'] = ','.join(canonical_places(places))
     return path + '?' + urlencode(query, doseq=True)
 
 
@@ -110,8 +115,12 @@ def control(params, regions):
     return f'''<div class="circle-region-field"><label for="circle-open-region">地域</label><button id="circle-open-region" class="circle-region-trigger" type="button" aria-haspopup="dialog" aria-controls="circle-region-dialog" title="地図から地域を選ぶ"><span id="circle-region-label">{label}</span><span aria-hidden="true">&#9662;</span></button></div>'''
 
 
-def dialog(markup):
+def dialog(markup, params, regions, path):
+    action = path if path in {'/', '/circles', '/social/circles'} else '/'
+    context = ''.join(f'<input type="hidden" name="{k}" value="{escape(v, quote=True)}">'
+                      for k, v in map_context(params, stage_for(params, regions)).items())
     return f'''<dialog id="circle-region-dialog" class="circle-region-dialog" aria-labelledby="circle-region-dialog-title">
+<form id="circle-place-filter" method="get" action="{action}" hidden>{context}</form>
 <div class="circle-dialog-head"><h2 id="circle-region-dialog-title" tabindex="-1" autofocus>地域を選ぶ</h2><button id="circle-region-close" type="button" aria-label="地域選択を閉じる" title="閉じる">&times;</button></div>
 {markup}
 <div class="circle-dialog-footer"><p id="circle-region-result" role="status" aria-live="polite"></p><button id="circle-region-done" type="button">反映する</button></div></dialog>
@@ -160,19 +169,22 @@ def render(params, grouped, regions, path='/', error=False):
                 return True
             ancestor = tree.get(ancestor)
         return False
+    # Links navigate between map levels. Combinations are actions, not a crawl graph.
+    # A real GET form also lets keyboard and no-script visitors toggle a place.
     shapes, choices = [], []
-    for key in keys:
-        href = escape(destination(params, path, stage, toggle(places, key, regions)), quote=True)
+    for index, key in enumerate(keys):
+        new_value = escape(','.join(canonical_places(toggle(places, key, regions))), quote=True)
+        control_id = f'circle-place-{index}'
         checked = active(key)
         attrs = f'data-place="{escape(key, quote=True)}"'
         css = ' is-active' if checked else ''
         amount = '取得失敗' if error else f'{counts[key]:,}団体'
         group = [e for e in entries if e['key'] == key]
         if group:
-            shapes.append(f'<a class="circle-map-shape{css}" {attrs} href="{href}" role="checkbox" aria-checked="{str(checked).lower()}" aria-label="{escape(key)} {amount}"><title>{escape(key)}</title>' + map_shapes(stage, group) + '</a>')
+            shapes.append(f'<a class="circle-map-shape{css}" {attrs} href="#{control_id}" role="checkbox" aria-checked="{str(checked).lower()}" aria-label="{escape(key)} {amount}"><title>{escape(key)}</title>' + map_shapes(stage, group) + '</a>')
         detail = zoom(key)
         arrow = f'<a class="circle-map-zoom" href="{escape(destination(params, path, detail, places), quote=True)}" aria-label="{escape(key)}を詳しく選ぶ" title="{escape(key)}を詳しく選ぶ">&#8250;</a>' if detail else ''
-        choices.append(f'<div class="circle-map-item"><a class="circle-map-choice{css}" {attrs} href="{href}" role="checkbox" aria-checked="{str(checked).lower()}"><span class="circle-map-check" aria-hidden="true">{"&#10003;" if checked else ""}</span><span>{escape(key)}</span><small>{amount}</small></a>{arrow}</div>')
+        choices.append(f'<div class="circle-map-item"><button id="{control_id}" type="submit" form="circle-place-filter" name="places" value="{new_value}" class="circle-map-choice{css}" {attrs} role="checkbox" aria-checked="{str(checked).lower()}"><span class="circle-map-check" aria-hidden="true">{"&#10003;" if checked else ""}</span><span>{escape(key)}</span><small>{amount}</small></button>{arrow}</div>')
     viewbox = '0 0 640 320'
     if stage in regions and stage != 'kanto' and entries:
         points = [float(n) for e in entries for n in re.findall(r'-?\d+(?:\.\d+)?', e['d'])]

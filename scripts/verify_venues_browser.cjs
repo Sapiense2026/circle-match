@@ -12,14 +12,19 @@ const base = process.env.VENUE_TEST_URL || `http://127.0.0.1:${port}`;
 let server;
 const results = [];
 const places=page=>page.locator('#venue-places-filter').evaluate(el=>[...el.selectedOptions].map(o=>o.value));
-const pick=(page,name,checked=true)=>page.locator(`.venue-map-choice input[data-place="${name}"]`).setChecked(checked);
+// Filter changes now refresh the paged catalog asynchronously.
+const resultsReady=page=>page.locator('#venue-loading-state[hidden]').waitFor({state:'attached'});
+const pick=async(page,name,checked=true)=>{
+  await page.locator(`.venue-map-choice input[data-place="${name}"]`).setChecked(checked);
+  await resultsReady(page);
+};
 async function zoom(page,name,stage) {
   await page.getByRole('link',{name:name+'を詳しく選ぶ',exact:true}).click();
   await page.locator(`.venue-region-panel[data-stage=${stage}]`).waitFor();
 }
 (async () => {
   if (!process.env.VENUE_TEST_URL) {
-    server = spawn(python, ['-c', `import os,sys;sys.path.insert(0,'outputs');os.environ['CIRCLEMATCH_DB_PATH']='work/venue-verification/unused.sqlite';from http.server import ThreadingHTTPServer;import circlematch_db_app as a;ThreadingHTTPServer(('127.0.0.1',${port}),a.Handler).serve_forever()`], {cwd:root,stdio:['ignore','ignore','pipe']});
+    server = spawn(python, ['-c', `import os,sys;sys.path.insert(0,'outputs');os.environ['CIRCLEMATCH_DB_PATH']='work/venue-verification/unused.sqlite';import circlematch_db_app as a;a.CircleMatchHTTPServer(('127.0.0.1',${port}),a.Handler).serve_forever()`], {cwd:root,stdio:['ignore','ignore','pipe']});
     server.stderr.on('data',data=>process.stderr.write(data));
     for (let i=0; i<80; i++) {
       try { if((await fetch(base+'/api/venues')).ok) break; } catch {}
@@ -33,14 +38,15 @@ async function zoom(page,name,stage) {
       const page = await browser.newPage({viewport:{width,height:1000}});
       for (const sport of Object.keys(catalog.meta.sports)) {
         const url = base+'/venues?'+new URLSearchParams({sport,prefecture:'東京都'});
-        const response = await page.goto(url,{waitUntil:'domcontentloaded'});
+        const response = await page.goto(url,{waitUntil:'load'});
         assert.equal(response.status(),200);
         assert((await response.text()).includes('class="venue-court-card"'));
         await page.locator('#venue-filter-fields:not([disabled])').waitFor();
         assert(await page.locator('.venue-court-card').count() > 0);
         const metrics = await page.evaluate(()=>({width:innerWidth,document:document.documentElement.scrollWidth,brokenImages:[...document.images].filter(i=>i.complete&&!i.naturalWidth).length}));
         assert(metrics.document<=width+1);
-        assert.equal(metrics.brokenImages,0);
+        assert.equal(metrics.brokenImages,0,JSON.stringify({width,sport,failures:await page.evaluate(()=>
+          [...document.images].filter(i=>i.complete&&!i.naturalWidth).map(i=>new URL(i.src,location.href).pathname))}));
         assert.equal(await page.locator('#venue-region-dialog').isVisible(),false);
         const filterRows=await page.locator('.venue-filter-grid').evaluate(el=>new Set([...el.children].map(child=>Math.round(child.getBoundingClientRect().top))).size);
         assert.equal(filterRows,width<=640?2:1);
@@ -130,6 +136,7 @@ async function zoom(page,name,stage) {
     await facetPage.locator('#venue-open-region').click();
     await pick(facetPage,'渋谷区',false);
     await facetPage.keyboard.press('Escape');
+    await resultsReady(facetPage);
     assert.deepEqual(await places(facetPage),['新宿区','渋谷区']);
     assert.equal(await facetPage.locator('#venue-result-count').innerText(),expectedBoth+' 件');
     await facetPage.locator('#venue-open-region').click();
@@ -139,6 +146,7 @@ async function zoom(page,name,stage) {
     await facetPage.goBack();
     assert.deepEqual(await places(facetPage),['新宿区','渋谷区']);
     await facetPage.goForward();
+    await resultsReady(facetPage);
     assert.equal(facetPage.url(),shinjukuUrl);
     assert.deepEqual(await places(facetPage),['新宿区']);
     assert.equal(await facetPage.locator('#venue-result-count').innerText(),expectedShinjuku+' 件');
@@ -181,6 +189,7 @@ async function zoom(page,name,stage) {
       await facetPage.locator('#venue-reset-filters').click();
       if(field==='registration') await facetPage.locator('.venue-extra-filters').evaluate(el=>el.open=true);
       await facetPage.locator(`[name=${field}]`).selectOption(value);
+      await resultsReady(facetPage);
       const expected=catalog.courts.filter(row=>row.availability_status!=='SUSPENDED' && predicate(row)).length;
       assert.equal(await facetPage.locator('#venue-result-count').innerText(),expected.toLocaleString('ja-JP')+' 件');
       await facetPage.reload();
@@ -194,6 +203,7 @@ async function zoom(page,name,stage) {
     assert.equal(await facetPage.locator('.venue-court-card').count(),12);
     await facetPage.locator('#venue-reset-filters').click();
     await facetPage.locator('[name=price_max]').fill('1,300');
+    await resultsReady(facetPage);
     assert((await facetPage.locator('.venue-court-card').count())>0);
     await facetPage.locator('[name=price_max]').fill('not-a-price');
     assert.equal(await facetPage.locator('#venue-filter-error').isVisible(),true);
@@ -228,7 +238,10 @@ async function zoom(page,name,stage) {
     assert.deepEqual(await places(facetPage),['多摩']);
     assert.equal(await facetPage.locator('#venue-sort').inputValue(),'price');
     assert.equal(await facetPage.locator('.venue-court-card').first().evaluate(el=>getComputedStyle(el).display),'table-row');
-    await facetPage.locator('.venue-region-panel[data-stage=tama]').waitFor({state:'attached'});
+    // The map for a saved preference is fetched only when the dialog opens.
+    await facetPage.locator('#venue-open-region').click();
+    await facetPage.locator('.venue-region-panel[data-stage=tama]').waitFor();
+    await facetPage.locator('#venue-region-close').click();
     await facetPage.goto(base+'/venues?v_area='+encodeURIComponent('23区'));
     await facetPage.locator('#venue-filter-fields:not([disabled])').waitFor();
     assert.deepEqual(await places(facetPage),['23区']);
@@ -293,13 +306,14 @@ async function zoom(page,name,stage) {
     await mapFailure.goto(base+'/venues');
     await mapFailure.locator('#venue-filter-fields:not([disabled])').waitFor();
     await mapFailure.locator('#venue-open-region').click();
-    await mapFailure.route('**/venues?*',route=>route.abort());
+    // Simulate map failure only. /api/venues must still deliver filtered results.
+    await mapFailure.route(base+'/venues?*',route=>route.abort());
     await pick(mapFailure,'23区');
     await mapFailure.getByRole('link',{name:'23区を詳しく選ぶ',exact:true}).click();
     await mapFailure.locator('#venue-map-error:not([hidden])').waitFor();
     assert.equal(await mapFailure.locator('#venue-region-selection').innerText(),'東京都 / 23区');
     assert.equal(await mapFailure.locator('#venue-result-count').innerText(),catalog.courts.filter(r=>r.area==='23区'&&r.availability_status!=='SUSPENDED').length.toLocaleString('ja-JP')+' 件');
-    await mapFailure.unroute('**/venues?*');
+    await mapFailure.unroute(base+'/venues?*');
     await mapFailure.locator('#venue-map-retry').click();
     await mapFailure.locator('.venue-region-panel[data-stage=wards]').waitFor();
     assert.equal(await mapFailure.locator('#venue-map-error').isVisible(),false);
@@ -338,11 +352,13 @@ async function zoom(page,name,stage) {
     await plain.locator('#venue-places-filter').selectOption(['新宿区','渋谷区']);
     await plain.getByRole('button',{name:'条件を適用',exact:true}).click();
     assert.deepEqual(await places(plain),['新宿区','渋谷区']);
-    assert.equal(new URL(plain.url()).searchParams.getAll('places').length,2);
+    assert.deepEqual(new URL(plain.url()).searchParams.getAll('v_places'),['新宿区,渋谷区']);
+    assert.equal(new URL(plain.url()).searchParams.has('places'),false);
     await plain.locator('#directoryContext [name=sport]').selectOption('テニス');
     await plain.getByRole('button',{name:'条件を変更する',exact:true}).click();
     assert.deepEqual(await places(plain),['新宿区','渋谷区']);
     await plain.locator('input[name=q]').fill('no-matching-venue-xyz');
+    await plain.locator('.venue-apply').evaluate(el=>el.scrollIntoView({block:'center'}));
     await plain.getByRole('button',{name:'条件を適用',exact:true}).click();
     await plain.waitForURL(/q=/);
     assert.equal(await plain.locator('.venue-court-card').count(),0);

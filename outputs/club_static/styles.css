@@ -63,3 +63,4 @@ body.cm-club{--bg:#131719;--ink:#f2f5f2;--muted:#a5afaa;--line:#343c38;--accent:
 @media(prefers-reduced-motion:reduce){.cm-club *{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media(max-width:760px){.cm-club .directory-context~.club-sport-section{margin:16px -20px 22px}.cm-club .signin-main{grid-template-columns:1fr;gap:24px;margin:28px auto}.cm-club .signin-main .panel{padding:20px}.cm-club .signin-main h1{font-size:25px}.cm-club:has(.signin-main) .top{min-height:64px}.cm-club .signin-main .signin-lead{font-size:17px}}
 @media(max-width:760px){.cm-club .main-nav :is(.cm-bell,.cm-settings){width:44px;min-width:44px;min-height:44px;padding:12px}}
+@media(max-width:370px){.cm-club .directory-context~.club-sport-section{margin-inline:-16px}}

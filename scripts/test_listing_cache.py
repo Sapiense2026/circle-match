@@ -99,4 +99,10 @@ class ListingCacheTests(IsolatedAppHttpCase):
         for target in ('/?tab=db', '/venues', '/?tab=db&c_map=kansai', '/venues?v_map=tokyo'):
             code, page, _ = self.call(target)
             self.assertEqual(code, 200)
+            if target.startswith('/?'):
+                self.assertIn(b'circle-map-choice', page)
+                self.assertNotIn(b'<use href="/assets/region-shapes.', page)
+                code, data, _ = self.call('/api/circle-map?path=%2F&' + target[2:])
+                self.assertEqual(code, 200)
+                page = json.loads(data)['html'].encode()
             self.assertIn(b'<use href="/assets/region-shapes.', page)

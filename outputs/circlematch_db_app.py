@@ -1,5 +1,6 @@
 import csv
 import base64
+import gzip
 from contextlib import contextmanager
 import hashlib
 import hmac
@@ -1393,6 +1394,38 @@ input::-webkit-date-and-time-value{min-width:0;text-align:left}
 
 EVENT_STYLESHEET_BYTES = (EVENT_BASE_CSS + EVENT_UX_CSS).encode("utf-8")
 EVENT_STYLESHEET_PATH = "/assets/event-shell." + hashlib.sha256(EVENT_STYLESHEET_BYTES).hexdigest() + ".css"
+
+# Home and its directory share the same cascade. Bundle the static rules in their
+# original order, without introducing a new request or caching any per-user HTML.
+_PREF_CSS = (settings_ui.STATIC / 'preferences.css').read_bytes()
+_TOP_RULES = (
+    (f'<link rel="stylesheet" href="{EVENT_STYLESHEET_PATH}">', EVENT_STYLESHEET_BYTES),
+    (BRAND_LOGO_STYLE[BRAND_LOGO_STYLE.index('<style'):].strip(), None),
+    (NOTIFICATION_STYLE, None),
+    (f'<link rel="stylesheet" href="/assets/settings/preferences.css?v={hashlib.sha256(_PREF_CSS).hexdigest()[:12]}">', _PREF_CSS),
+    ('<style id="cm-content-style">' + public_content.CSS + '</style>', None),
+)
+TOP_STYLESHEET_BYTES = b'\n'.join(css if css is not None else tag.split('>', 1)[1].removesuffix('</style>').encode()
+                                  for tag, css in _TOP_RULES)
+TOP_STYLESHEET_PATH = '/assets/top.' + hashlib.sha256(TOP_STYLESHEET_BYTES).hexdigest() + '.css'
+
+
+def bundle_top_styles(body):
+    """Fail open to original styles when another template or a new rule intervenes."""
+    head, sep, rest = body.partition(b'</head>')
+    if not sep:
+        return body
+    position = 0
+    for tag, _ in _TOP_RULES:
+        token = tag.encode()
+        at = head.find(token, position)
+        if at < 0 or (position and (b'<style' in head[position:at] or b'rel="stylesheet"' in head[position:at])):
+            return body
+        position = at + len(token)
+    for index, (tag, _) in enumerate(_TOP_RULES):
+        replacement = f'<link rel="stylesheet" href="{TOP_STYLESHEET_PATH}">'.encode() if index == 0 else b''
+        head = head.replace(tag.encode(), replacement, 1)
+    return head + sep + rest
 
 
 # Lucide house icon, ISC license (see docs/licenses/lucide.txt).
@@ -5414,11 +5447,17 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def send_json(self, data, status=200, cookies=None):
+    def send_json(self, data, status=200, cookies=None, *, public_map=False):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store")
+        if (public_map and status == 200 and not cookies and 'Cookie' not in self.headers
+                and 'Authorization' not in self.headers):
+            self.send_header("Vary", "Accept-Encoding, Cookie, Authorization")
+            if delivery.accepts_gzip(self.headers.get('Accept-Encoding', '')):
+                body = gzip.compress(body, compresslevel=6, mtime=0)
+                self.send_header("Content-Encoding", "gzip")
         for cookie in cookies or []:
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(body)))
@@ -5438,6 +5477,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                                   {item[0]: item[4] for item in POPULAR_SPORTS}, REGION_GROUPS, status, event,
                                   GUIDE_PAGES.get(unquote(event_path.removeprefix('/guides/'))) if event_path.startswith('/guides/') else None)
         body = public_content.apply_ad_policy(body, self.path, status, ADSENSE_HEAD, event)
+        if event_path == '/' and status == 200:
+            body = bundle_top_styles(body)
         if (status == 200 and delivery.public_document(self.path)
                 and 'Cookie' not in self.headers and 'Authorization' not in self.headers):
             self.send_anonymous_listing(body)
@@ -5841,6 +5882,8 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                     self.send_public(json.dumps(data, ensure_ascii=False, separators=(',', ':')).encode('utf-8'), 'application/json; charset=utf-8')
             elif parsed.path == EVENT_STYLESHEET_PATH:
                 self.send_public(EVENT_STYLESHEET_BYTES, "text/css; charset=utf-8", max_age=31536000)
+            elif parsed.path == TOP_STYLESHEET_PATH:
+                self.send_public(TOP_STYLESHEET_BYTES, "text/css; charset=utf-8", max_age=31536000)
             elif parsed.path == DIRECTORY_SCRIPT_PATH:
                 self.send_public(DIRECTORY_SCRIPT_BYTES, "application/javascript; charset=utf-8", max_age=31536000)
             elif parsed.path.startswith('/assets/region-shapes.') and parsed.path in shape_assets()[0]:
@@ -5862,7 +5905,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 query['audience'] = ['social' if path == '/social/circles' else 'university' if path == '/circles' else audience_scope(query, 'university')]
                 markup = circle_regions.render(query, circle_region_groups(query), REGION_GROUPS, path)
                 try:
-                    self.send_json({'html': markup})
+                    self.send_json({'html': markup}, public_map=True)
                 except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
                     # A newer selection can cancel the previous map response.
                     return
@@ -6202,7 +6245,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
             return
         parsed = urlparse(self.path)
         if (parsed.path in {"/settings", "/venues", "/venues/", "/tennis", "/api/tennis-courts",
-                            "/api/venues", EVENT_STYLESHEET_PATH, DIRECTORY_SCRIPT_PATH}
+                            "/api/venues", EVENT_STYLESHEET_PATH, TOP_STYLESHEET_PATH, DIRECTORY_SCRIPT_PATH}
                 or parsed.path.startswith('/assets/region-shapes.')
                 or parsed.path in venues.ASSET_PATHS or parsed.path in settings_ui.ASSET_PATHS
                 or parsed.path in club_ui.ASSET_PATHS):
@@ -6690,11 +6733,14 @@ def circle_region_groups(params):
 
 
 def render_circle_region_map(params, path='/', include_control=True):
+    # The top page's closed dialog only needs the accessible GET controls. Its
+    # existing open handler fetches the full graphics and current counts.
+    compact = path == '/' and not include_control
     try:
-        markup = circle_regions.render(params, circle_region_groups(params), REGION_GROUPS, path)
+        markup = circle_regions.render(params, circle_region_groups(params), REGION_GROUPS, path, compact=compact)
     except Exception as exc:
         log(f'circle map SSR failed: {type(exc).__name__}: {exc}')
-        markup = circle_regions.render(params, [], REGION_GROUPS, path, error=True)
+        markup = circle_regions.render(params, [], REGION_GROUPS, path, error=True, compact=compact)
     return (circle_regions.control(params, REGION_GROUPS) if include_control else '') + circle_regions.dialog(markup, params, REGION_GROUPS, path)
 
 

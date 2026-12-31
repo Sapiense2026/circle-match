@@ -68,7 +68,12 @@ class CircleRegionTests(IsolatedAppHttpCase):
             visible = re.sub(r'<script\b[^>]*>.*?</script>', '', text, flags=re.S)
             self.assertIn('地図テスト'+audience+'shinjuku', visible)
             self.assertNotIn('地図テスト'+('social' if audience == 'university' else 'university')+'shinjuku', visible)
-            self.assertIn('circle-map-shape is-active', visible)
+            self.assertIn('circle-map-choice is-active', visible)
+            if path.startswith('/?'):
+                self.assertIsNone(dialog.select_one('svg.circle-region-map'))
+                self.assertIsNotNone(dialog.select_one('button[data-place="新宿区"][aria-checked="true"]'))
+            else:
+                self.assertIn('circle-map-shape is-active', visible)
 
     def test_map_counts_scoped_by_sport_and_audience(self):
         status, body, _ = self.request('/api/circle-map?' + urlencode({'path': '/circles', 'audience': 'social', 'q': '地図テスト', 'c_map': 'wards'}))

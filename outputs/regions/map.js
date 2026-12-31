@@ -2,7 +2,7 @@
   let picker=document.getElementById('circle-region-picker');
   const dialog=document.getElementById('circle-region-dialog'),opener=document.getElementById('circle-open-region');
   if(!picker||!dialog||!opener)return;
-  let state=JSON.parse(picker.dataset.state),request=0,controller,draft=null;
+  let state=JSON.parse(picker.dataset.state),request=0,controller,draft=null,restoreHistory=false;
   let committed={selected:[...state.selected],stage:state.stage};
   const current=()=>new URL(location.href);
   function toggle(place){
@@ -109,7 +109,13 @@
     document.dispatchEvent(new Event('circle-region-change'));
   });
   dialog.addEventListener('close',()=>{
-    draft=null;state={...state,...committed};paint();document.body.classList.remove('circle-modal-open');refresh();
+    // Reconcile a cancelled zoom or navigation. A plain close/apply needs
+    // no second download, and a late response must not overwrite the draft.
+    const reconcile=restoreHistory||state.stage!==committed.stage;
+    restoreHistory=false;
+    ++request;controller?.abort();picker.removeAttribute('aria-busy');
+    draft=null;state={...state,...committed};paint();document.body.classList.remove('circle-modal-open');
+    if(reconcile)refresh();
   });
   dialog.addEventListener('click',event=>{
     if(event.target!==dialog)return;
@@ -117,7 +123,7 @@
     if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();
   });
   document.addEventListener('keydown',event=>{if(event.key===' '&&event.target.matches('#circle-region-picker [role=checkbox]')){event.preventDefault();event.target.click()}});
-  document.addEventListener('circle-filters-updated',()=>{syncFields();refresh()});
-  window.addEventListener('popstate',()=>{syncFields();if(dialog.open){draft=null;dialog.close()}else refresh()});
+  document.addEventListener('circle-filters-updated',()=>{syncFields();if(dialog.open)refresh()});
+  window.addEventListener('popstate',()=>{syncFields();if(dialog.open){restoreHistory=true;draft=null;dialog.close()}else refresh()});
   paint();syncFields();
 })();

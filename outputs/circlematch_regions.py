@@ -127,7 +127,7 @@ def dialog(markup, params, regions, path):
 <noscript><style>.circle-region-field{{display:none}}.circle-region-dialog{{display:block;position:static;width:100%;max-height:none;border:0;box-shadow:none;padding:0;margin:0}}.circle-dialog-head,.circle-dialog-footer{{display:none}}</style></noscript>'''
 
 
-def render(params, grouped, regions, path='/', error=False):
+def render(params, grouped, regions, path='/', error=False, *, compact=False):
     path = path if path in {'/', '/circles', '/social/circles'} else '/'
     places, stage = selected(params, regions), stage_for(params, regions)
     tree = hierarchy(regions)
@@ -179,14 +179,14 @@ def render(params, grouped, regions, path='/', error=False):
         attrs = f'data-place="{escape(key, quote=True)}"'
         css = ' is-active' if checked else ''
         amount = '取得失敗' if error else f'{counts[key]:,}団体'
-        group = [e for e in entries if e['key'] == key]
+        group = [] if compact else [e for e in entries if e['key'] == key]
         if group:
             shapes.append(f'<a class="circle-map-shape{css}" {attrs} href="#{control_id}" role="checkbox" aria-checked="{str(checked).lower()}" aria-label="{escape(key)} {amount}"><title>{escape(key)}</title>' + map_shapes(stage, group) + '</a>')
         detail = zoom(key)
         arrow = f'<a class="circle-map-zoom" href="{escape(destination(params, path, detail, places), quote=True)}" aria-label="{escape(key)}を詳しく選ぶ" title="{escape(key)}を詳しく選ぶ">&#8250;</a>' if detail else ''
         choices.append(f'<div class="circle-map-item"><button id="{control_id}" type="submit" form="circle-place-filter" name="places" value="{new_value}" class="circle-map-choice{css}" {attrs} role="checkbox" aria-checked="{str(checked).lower()}"><span class="circle-map-check" aria-hidden="true">{"&#10003;" if checked else ""}</span><span>{escape(key)}</span><small>{amount}</small></button>{arrow}</div>')
     viewbox = '0 0 640 320'
-    if stage in regions and stage != 'kanto' and entries:
+    if not compact and stage in regions and stage != 'kanto' and entries:
         points = [float(n) for e in entries for n in re.findall(r'-?\d+(?:\.\d+)?', e['d'])]
         xs, ys = points[::2], points[1::2]
         viewbox = f'{min(xs)-3} {min(ys)-3} {max(xs)-min(xs)+6} {max(ys)-min(ys)+6}'
@@ -199,9 +199,23 @@ def render(params, grouped, regions, path='/', error=False):
             trail.append((stage, title))
     breadcrumbs = '<span aria-hidden="true">/</span>'.join(f'<a href="{escape(destination(params, path, name, places), quote=True)}"' + (' aria-current="page"' if name == stage else '') + f'>{label}</a>' for name, label in trail)
     clear = escape(destination(params, path, stage, []), quote=True)
-    data = escape(json.dumps({'selected': places, 'parents': tree, 'stage': stage}, ensure_ascii=False), quote=True)
+    if compact:
+        # Only ancestors of visible or selected options can affect a local
+        # toggle. Retain those even if the map request fails or is slow.
+        parents = {}
+        for key in [*keys, *places]:
+            while key in tree and key not in parents:
+                parents[key] = tree[key]
+                key = tree[key]
+        tree = parents
+    data = escape(json.dumps({'selected': places, 'parents': tree, 'stage': stage},
+                             ensure_ascii=False, separators=(',', ':')), quote=True)
+    graphic = '' if compact else (
+        f'<svg class="circle-region-map" viewBox="{viewbox}" role="group" aria-label="{escape(title)}の地域選択地図">'
+        + ''.join(shapes) + '</svg>')
+    layout = 'circle-map-layout circle-map-compact' if compact else 'circle-map-layout'
     return f'''<section id="circle-region-picker" class="circle-region-picker" data-state="{data}" aria-labelledby="circle-region-heading">
 <div class="circle-region-heading"><h2 id="circle-region-heading">地域から探す</h2><nav class="circle-map-breadcrumbs" aria-label="地域の階層">{breadcrumbs}</nav></div>
-<div class="circle-map-layout"><svg class="circle-region-map" viewBox="{viewbox}" role="group" aria-label="{escape(title)}の地域選択地図">{''.join(shapes)}</svg><div class="circle-map-choices" data-stage="{stage}">{''.join(choices)}</div></div>
+<div class="{layout}">{graphic}<div class="circle-map-choices" data-stage="{stage}">{''.join(choices)}</div></div>
 <div class="circle-region-selection"><p>選択地域：<strong>{escape('・'.join(places) or '全国')}</strong></p><a href="{clear}" class="circle-region-clear">選択を解除</a></div>
 <p class="circle-map-credit"><a href="https://nlftp.mlit.go.jp/ksj/" target="_blank" rel="noopener noreferrer">国土数値情報（行政区域）</a>を加工。境界は2021年版。</p></section>'''

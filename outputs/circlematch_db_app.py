@@ -1453,8 +1453,8 @@ def event_share_dialog(event, auto_after_publish=False):
         return result
     x_fields, title_budget, budgets = fields, 24, (20, 14, 10, 20, 18, 18, 10, 10)
     if event_pricing.separate_rates(event):
-        x_fields = [(label, f"個人{event['individual_fee_amount']:,}円/チーム{event['team_fee_amount']:,}円" if label == '参加費' else value) for label, value in fields]
-        title_budget, budgets = 16, (20, 14, 10, 20, 36, 18, 5, 5)
+        x_fields = [(label, f"個人参加{event['individual_fee_amount']:,}円 または チーム参加{event['team_fee_amount']:,}円" if label == '参加費' else value) for label, value in fields]
+        title_budget, budgets = 16, (20, 14, 10, 18, 54, 16, 5, 5)
     data["xText"] = short(data["title"], title_budget) + "\n" + "\n".join(label + ":" + short(value, budget) for (label, value), budget in zip(x_fields, budgets)) + "\nCircle Match"
     buttons = ''.join(f'<a id="{identity}" class="button social-icon" aria-label="{label}で共有" title="{label}で共有" target="_blank" rel="noopener noreferrer" {extra}>{SOCIAL_ICONS[name]}</a>'
                       for identity, name, label, extra in (
@@ -1565,15 +1565,23 @@ def event_payment_text(event, application=None):
 
 
 def event_fee_text(event, participation_type=None):
+    event = dict(event)
+    suffix = "（サービス利用料込み・追加手数料なし）" if event.get("payment_method") == "online" else ""
     if event_pricing.separate_rates(event):
-        if participation_type:
-            amount, unit = event_pricing.tariff(event, participation_type)
-            return event_fee_text(dict(event, participation_type=participation_type, event_participation_type=participation_type, fee_amount=amount, fee_unit=unit))
-        return '個人：' + event_fee_text(event, 'individual') + ' / チーム：' + event_fee_text(event, 'team')
-    if event.get("fee_amount") is None:
-        return "無料" if event.get("payment_method") == "free" else event_payment_label(event.get("payment_method")) + "（料金は主催者へ確認）"
-    unit = event.get("fee_unit") or "1人"
-    return f"{int(event['fee_amount']):,}円 / {unit}" + ("（サービス利用料込み・追加手数料なし）" if event.get("payment_method") == "online" else "")
+        modes = (participation_type,) if participation_type else ('individual', 'team')
+        rates = []
+        for mode in modes:
+            amount, unit = event_pricing.tariff(event, mode)
+            rates.append(f"{event_participation_label(mode)}：{int(amount):,}円 / {unit}")
+        return ' または '.join(rates) + suffix
+    amount, unit = event_pricing.tariff(event, participation_type)
+    if amount is None:
+        rate = "無料" if event.get("payment_method") == "free" else event_payment_label(event.get("payment_method")) + "（料金は主催者へ確認）"
+    else:
+        rate = f"{int(amount):,}円 / {unit}" + suffix
+    if participation_type in ('individual', 'team'):
+        return event_participation_label(participation_type) + '：' + rate
+    return rate
 
 
 def event_list_return(params=None, event=None):
@@ -1606,11 +1614,14 @@ def render_event_cards(events, params=None):
         remaining = "定員なし"
         if event.get("capacity"):
             remaining = f"定員 {event.get('confirmed_count', 0)}/{event['capacity']}{html.escape(event.get('capacity_unit') or '')}"
+        fee = event_fee_text(event)
+        if not event_pricing.separate_rates(event):
+            fee += ' / ' + event_participation_label(event.get("participation_type") or "")
         rendered.append(
             f'<article class="event-card" id="event-{html.escape(str(event["event_id"]), quote=True)}">' + club_ui.media(event.get('sport_category')) + f'<div><span class="badge {status_class}">{html.escape(status)}</span> <span class="badge">{html.escape(event.get("event_type") or "")}</span></div>'
             f'<h3><a href="{detail_url}">{html.escape(event.get("title") or "")}</a></h3>'
             f'<p>{html.escape(event.get("sport_category") or "")} / {organizer}</p>'
-            f'<div class="card-meta"><span>{format_event_datetime(event.get("starts_at"))}</span><span>{html.escape(event.get("prefecture") or "地域未定")} / {html.escape(event.get("location") or "会場未定")}</span><span>{html.escape(event_fee_text(event))} / {html.escape(event_participation_label(event.get("participation_type") or ""))}</span><span>{remaining}</span></div>'
+            f'<div class="card-meta"><span>{format_event_datetime(event.get("starts_at"))}</span><span>{html.escape(event.get("prefecture") or "地域未定")} / {html.escape(event.get("location") or "会場未定")}</span><span>{html.escape(fee)}</span><span>{remaining}</span></div>'
             f'<div class="card-footer"><span class="badge">{html.escape(event_acceptance_label(event.get("acceptance_mode") or ""))}</span><a class="button" href="{detail_url}">詳細・申込</a></div></article>'
         )
     return "".join(rendered)
@@ -1927,11 +1938,12 @@ DIRECTORY_SCRIPT_BYTES = r"""
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
   const qs=()=>new URLSearchParams(location.search);
   const formatDate=v=>v?esc(String(v).replaceAll('-','/')):'日時未定';
-  function fee(e){if(e.participation_type==='both'&&e.individual_fee_amount!=null&&e.team_fee_amount!=null)return `個人：${Number(e.individual_fee_amount).toLocaleString()}円 / 1人、チーム：${Number(e.team_fee_amount).toLocaleString()}円 / 1チーム${e.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':''}`;return e.fee_amount===null||e.fee_amount===undefined?(e.payment_method==='free'?'無料':`${e.payment_method==='bank_transfer'?'口座振込':'現地払い'}（料金は主催者へ確認）`):`${Number(e.fee_amount).toLocaleString()}円 / ${esc(e.fee_unit||'1人')}${e.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':''}`}
+  function separateRates(e){return e.participation_type==='both'&&e.individual_fee_amount!=null&&e.team_fee_amount!=null}
+  function fee(e){if(separateRates(e))return `個人参加：${Number(e.individual_fee_amount).toLocaleString()}円 / 1人 または チーム参加：${Number(e.team_fee_amount).toLocaleString()}円 / 1チーム${e.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':''}`;return e.fee_amount===null||e.fee_amount===undefined?(e.payment_method==='free'?'無料':`${e.payment_method==='bank_transfer'?'口座振込':'現地払い'}（料金は主催者へ確認）`):`${Number(e.fee_amount).toLocaleString()}円 / ${esc(e.fee_unit||'1人')}${e.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':''}`}
   const status=e=>[e.availability_label||'受付終了',e.can_apply?'open':(e.status==='cancelled'?'cancelled':'closed')];
   const clubSports=__CLUB_SPORTS__;
   function clubPhoto(sport){const key=Object.keys(clubSports).find(name=>String(sport||'').includes(name)),image=key?clubSports[key]:'other';return `<figure class="club-event-photo"><img src="/assets/club/${image}.webp" alt="" width="960" height="540" loading="lazy" decoding="async"><figcaption>競技イメージ</figcaption></figure>`}
-  function eventCard(e){const st=status(e), org=e.linked_circle_name||e.organizer_name||'主催者';const id=encodeURIComponent(e.event_id),back=location.pathname+location.search+'#event-'+id,href='/events/'+id+'?'+new URLSearchParams({return_to:back}); const cap=e.capacity?`定員 ${e.confirmed_count||0}/${e.capacity}${esc(e.capacity_unit||'')}`:'定員なし'; return `<article class="event-card" id="event-${esc(e.event_id)}">${clubPhoto(e.sport_category)}<div><span class="badge ${st[1]}">${esc(st[0])}</span> <span class="badge">${esc(e.event_type||'')}</span></div><h3><a href="${esc(href)}">${esc(e.title||'')}</a></h3><p>${esc(e.sport_category||'')} / ${esc(org)}</p><div class="card-meta"><span>${formatDate(e.starts_at)}</span><span>${esc(e.prefecture||'地域未定')} / ${esc(e.location||'会場未定')}</span><span>${fee(e)} / ${esc(({individual:'個人参加',team:'チーム参加',both:'個人・チーム参加'})[e.participation_type]||'')}</span><span>${cap}</span></div><div class="card-footer"><span class="badge">${esc(({first_come:'先着順',approval:'主催者承認制'})[e.acceptance_mode]||'')}</span><a class="button" href="${esc(href)}">詳細・申込</a></div></article>`}
+  function eventCard(e){const st=status(e), org=e.linked_circle_name||e.organizer_name||'主催者';const id=encodeURIComponent(e.event_id),back=location.pathname+location.search+'#event-'+id,href='/events/'+id+'?'+new URLSearchParams({return_to:back}); const cap=e.capacity?`定員 ${e.confirmed_count||0}/${e.capacity}${esc(e.capacity_unit||'')}`:'定員なし'; const feeLabel=fee(e)+(separateRates(e)?'':' / '+esc(({individual:'個人参加',team:'チーム参加',both:'個人参加またはチーム参加'})[e.participation_type]||'')); return `<article class="event-card" id="event-${esc(e.event_id)}">${clubPhoto(e.sport_category)}<div><span class="badge ${st[1]}">${esc(st[0])}</span> <span class="badge">${esc(e.event_type||'')}</span></div><h3><a href="${esc(href)}">${esc(e.title||'')}</a></h3><p>${esc(e.sport_category||'')} / ${esc(org)}</p><div class="card-meta"><span>${formatDate(e.starts_at)}</span><span>${esc(e.prefecture||'地域未定')} / ${esc(e.location||'会場未定')}</span><span>${feeLabel}</span><span>${cap}</span></div><div class="card-footer"><span class="badge">${esc(({first_come:'先着順',approval:'主催者承認制'})[e.acceptance_mode]||'')}</span><a class="button" href="${esc(href)}">詳細・申込</a></div></article>`}
   function circleRow(c){let source=false,contact=false;try{source=['https:','http:'].includes(new URL(c.source_url).protocol)}catch(_){}try{contact=['https:','http:'].includes(new URL(c.contact_url).protocol)}catch(_){}const profile=c.profile_url?`<a href="${esc(c.profile_url)}">紹介ページ</a>`:(source?`<a href="${esc(c.source_url)}" target="_blank" rel="noopener noreferrer">出典を確認（外部）</a>`:'<a href="/contact">情報を問い合わせる</a>');const invite=c.circle_id?`<a class="button" href="/invitations/new?circle_id=${encodeURIComponent(c.circle_id)}">交流に招待</a>`:'';const channel=contact&&['form','line'].includes(c.contact_method)?`<a href="${esc(c.contact_url)}" target="_blank" rel="noopener noreferrer">${c.contact_method==='form'?'問い合わせフォーム':'公式LINE案内'} ↗</a>`:'';return `<div class="circle-row"><div><strong>${esc(c.university_name||'活動地域')}</strong><small>${esc(c.prefecture||'')}${c.city?' / '+esc(c.city):''}</small></div><div><strong>${esc(c.circle_name||'')}</strong><small>${esc(c.organization_type||'不明')}</small>${sourceNote(c)}</div><div>${esc(c.sport_category||'その他')}</div><div class="db-row-actions">${profile}${invite}${channel}<small>${c.public_contact_email?'公開メールあり':channel?'公式窓口あり':'連絡方法は掲載元で確認'}</small></div></div>`}
   function emptyOptions(){const context=new URLSearchParams();for(const key of ['sport','region','prefecture']){const value=qs().get(key);if(value)context.set(key,value)}const venueContext=new URLSearchParams(context);if(['サッカー','フットサル'].includes(venueContext.get('sport')))venueContext.set('sport','サッカー・フットサル');const venue='/venues?'+venueContext;context.set('tab','db');context.set('audience','university');return `<div class="cm-empty-options"><a href="${esc(venue)}">この競技の会場を探す</a><a href="/?${esc(context.toString())}">この競技の団体を探す</a><a href="/guides/practice-match-how-to">練習試合の組み方を読む</a></div>`}
   async function getJson(url){const r=await fetch(url);const data=await r.json().catch(()=>({}));if(!r.ok)throw new Error(data.error||'データを取得できませんでした');return data}
@@ -2145,15 +2157,16 @@ def render_event_apply_html(event_id, user, params=None, *, guest=False):
     apply_label = "参加を申請する" if event.get("acceptance_mode") == "approval" else "参加を申し込む"
     modes = ["individual", "team"] if event.get("participation_type") == "both" else [event.get("participation_type")]
     radio = "".join(
-        f'<label><input type="radio" name="participation_type" value="{mode}"{" checked" if index == 0 else ""}> {html.escape(event_participation_label(mode))}</label>'
+        f'<label><input type="radio" name="participation_type" value="{mode}"{" checked" if index == 0 else ""}> <span>{html.escape(event_fee_text(event, mode))}</span></label>'
         for index, mode in enumerate(modes)
     )
     with connect() as conn:
         saved = conn.execute("select team_name, representative_name, participant_count from event_applications where applicant_user_id=? and participation_type='team' order by updated_at desc limit 1", (user["user_id"],)).fetchone()
     default_name = html.escape(user.get("display_name") or "", quote=True)
-    full_recap = recap
-    recap = event_application_brief(event)
+    full_recap = event_application_recap(event, selected_mode=modes[0], fee_id="applicationReviewUnitFee")
+    recap = event_application_brief(event, modes[0])
     body = f'''<section class="form-shell"><h1>参加申込</h1>{recap}<section class="panel"><form id="applicationForm" data-event-id="{html.escape(event_id, quote=True)}"><div id="applicationInput" class="form-section active"><fieldset><legend>参加単位</legend><div id="participationChoices" class="card-actions">{radio}</div></fieldset><div id="individualFields" class="field"><label for="applicant_name">申込代表者名（必須）</label><input id="applicant_name" maxlength="80" value="{default_name}" autocomplete="name"></div><div id="teamFields" class="field-grid" hidden><div class="field full"><button class="button" id="reuseTeam" type="button" {"" if saved else "hidden"}>前回のチーム情報を使う</button></div><div class="field"><label for="team_name">チーム名（必須）</label><input id="team_name" maxlength="100"></div><div class="field"><label for="representative_name">代表者名（必須）</label><input id="representative_name" maxlength="80" value="{default_name}"></div></div><div class="field"><label for="participant_count">参加人数（本人・友達を含む合計）</label><input id="participant_count" type="number" min="1" max="100000" value="1" required><span class="help" id="groupHelp">友達の分もまとめて申し込めます。連絡・取り消しは申込代表者が行い、取り消しは申込全員分に適用されます。</span></div><div class="field full"><label for="applicant_message">主催者への連絡（任意）</label><textarea id="applicant_message" maxlength="1200"></textarea></div></div><section id="applicationReview" class="form-section" tabindex="-1"><h2>申込内容の確認</h2><dl id="reviewAnswers"></dl><p id="applicationFeeTotal"></p><p>{"主催者の承認後に参加確定します。" if event.get("acceptance_mode") == "approval" else "定員内であれば、この送信で参加が確定します。"}</p><p>上記の参加費・参加条件・キャンセル条件をご確認ください。</p></section><div class="form-actions"><a class="button" id="detailBack" href="{detail_url}">募集詳細へ戻る</a><button class="button" id="editApplication" type="button" hidden>入力に戻る</button><div class="application-action-buttons">{event_share_button()}<button class="button primary" type="submit" id="applicationSubmit">申込内容を確認する</button></div></div></form></section><div id="applicationStatus" class="error-box" role="alert" tabindex="-1" hidden></div></section>'''
+    body = body.replace('<legend>参加単位</legend>', '<legend>参加方法（いずれか一方）</legend>' if len(modes) == 2 else '<legend>参加方法</legend>')
     if len(event_payment_methods(event)) > 1:
         bank_expired = bool(event.get("announcement_version") and event.get("payment_deadline") and event["payment_deadline"] <= event_local_now())
         choices = ''.join(f'<label><input type="radio" name="payment_method" value="{method}" required' + (' disabled' if method == 'bank_transfer' and bank_expired else '') + f'> {event_payment_label(method)}' + ('（振込受付終了）' if method == 'bank_transfer' and bank_expired else '') + '</label>' for method in event_payment_methods(event))
@@ -2162,7 +2175,8 @@ def render_event_apply_html(event_id, user, params=None, *, guest=False):
     if event.get("minimum_participants"):
         body = body.replace("主催者の承認後に参加確定します。", "主催者の承認後に受付確定となります。開催決定後、別途最終参加確認が必要です。")
         body = body.replace("定員内であれば、この送信で参加が確定します。", "定員内であれば受付確定となります。開催決定後、別途最終参加確認が必要です。")
-    fee_data = {kind: dict(zip(('amount', 'unit'), event_pricing.tariff(event, kind))) for kind in ('individual', 'team')}
+    fee_data = {kind: {**dict(zip(('amount', 'unit'), event_pricing.tariff(event, kind))),
+                       'label': event_fee_text(event, kind)} for kind in ('individual', 'team')}
     endpoint = (guests.path(event_id)+'/apply') if guest else ('/api/events/'+quote(event_id, safe='')+'/applications')
     result_url = guests.path(event_id) if guest else '/events/' + quote(str(event_id)) + '/apply' + context_query
     script = APPLICATION_SCRIPT.replace("__APPLICATION_ENDPOINT__",script_json(endpoint)).replace("__SUBMIT_LABEL__", script_json(apply_label)).replace("__SAVED_TEAM__", script_json(dict(saved) if saved else None)).replace("__APPLICATION_RESULT__", script_json(result_url)).replace("__APPLICATION_FEE__", script_json(fee_data))
@@ -2170,11 +2184,12 @@ def render_event_apply_html(event_id, user, params=None, *, guest=False):
     return event_page("参加申込", body + share_markup, script + share_script)
 
 
-def event_application_recap(event, application=None):
-    fields = [("開催日時", format_event_datetime(event.get("starts_at"))), ("会場", (event.get("prefecture") or "") + " / " + (event.get("location") or "")), ("参加費", event_fee_text(event, application.get('participation_type') if application else None)), ("支払方法", event_payment_text(event, application)), ("受付方式", event_acceptance_label(event.get("acceptance_mode"))), ("参加条件", event.get("eligibility") or "特に設定されていません"), ("キャンセル・中止条件", event.get("cancellation_policy") or "主催者へご確認ください")]
+def event_application_recap(event, application=None, *, selected_mode=None, fee_id=None):
+    mode = application.get('participation_type') if application else selected_mode
+    fields = [("開催日時", format_event_datetime(event.get("starts_at"))), ("会場", (event.get("prefecture") or "") + " / " + (event.get("location") or "")), ("参加費", event_fee_text(event, mode)), ("支払方法", event_payment_text(event, application)), ("受付方式", event_acceptance_label(event.get("acceptance_mode"))), ("参加条件", event.get("eligibility") or "特に設定されていません"), ("キャンセル・中止条件", event.get("cancellation_policy") or "主催者へご確認ください")]
     if (event_pricing.amount_due(event, application) == 0 if application else event_pricing.is_free(event)):
         fields = [(label, value) for label, value in fields if label != "支払方法"]
-    return '<section class="application-recap"><h2>' + html.escape(event.get("title") or "") + '</h2><dl>' + ''.join('<dt>' + label + '</dt><dd>' + html.escape(str(value)) + '</dd>' for label, value in fields) + '</dl></section>'
+    return '<section class="application-recap"><h2>' + html.escape(event.get("title") or "") + '</h2><dl>' + ''.join('<dt>' + label + '</dt><dd' + (' id="' + html.escape(fee_id, quote=True) + '"' if label == '参加費' and fee_id else '') + '>' + html.escape(str(value)) + '</dd>' for label, value in fields) + '</dl></section>'
 
 
 def guest_entry_html(event):
@@ -2207,10 +2222,10 @@ def render_guest_management(event, application):
     return body + '</section>'
 
 
-def event_application_brief(event):
+def event_application_brief(event, selected_mode=None):
     fields = [('開催日時', format_event_datetime(event.get('starts_at'))),
               ('会場', ' / '.join(filter(None, [event.get('prefecture'), event.get('location')]))),
-              ('参加費', event_fee_text(event))]
+              ('参加費', event_fee_text(event, selected_mode))]
     return '<section class="application-recap application-brief"><h2>' + html.escape(event['title']) + '</h2><dl>' + ''.join('<dt>' + label + '</dt><dd' + (' id="applicationUnitFee"' if label == '参加費' else '') + '>' + html.escape(value) + '</dd>' for label, value in fields) + '</dl></section>'
 
 
@@ -2227,7 +2242,7 @@ const savedTeam=__SAVED_TEAM__, applicationFee=__APPLICATION_FEE__, resultUrl=__
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 let reviewing=false,payload;
 function currentFee(){return applicationFee[form.querySelector('[name=participation_type]:checked').value]}
-function sync(){const team=form.querySelector('[name=participation_type]:checked').value==='team';$('teamFields').hidden=!team;$('individualFields').hidden=team;['team_name','representative_name'].forEach(id=>{$(id).disabled=!team;$(id).required=team});$('applicant_name').disabled=team;$('applicant_name').required=!team;$('participant_count').labels[0].textContent=team?'参加予定人数（チーム全体）':'参加人数（本人・友達を含む合計）';$('groupHelp').hidden=team;const price=currentFee();$('applicationUnitFee').textContent=price.amount===null?'料金は主催者へ確認':Number(price.amount).toLocaleString()+'円 / '+price.unit}
+function sync(){const team=form.querySelector('[name=participation_type]:checked').value==='team';$('teamFields').hidden=!team;$('individualFields').hidden=team;['team_name','representative_name'].forEach(id=>{$(id).disabled=!team;$(id).required=team});$('applicant_name').disabled=team;$('applicant_name').required=!team;$('participant_count').labels[0].textContent=team?'参加予定人数（チーム全体）':'参加人数（本人・友達を含む合計）';$('groupHelp').hidden=team;const price=currentFee();for(const id of ['applicationUnitFee','applicationReviewUnitFee'])$(id).textContent=price.label}
 function review(value){reviewing=value;$('applicationInput').hidden=value;$('applicationReview').classList.toggle('active',value);$('applicationConditions').disabled=!value;$('applicationConditions').checked=false;$('editApplication').hidden=!value;$('detailBack').hidden=value;$('applicationSubmit').textContent=value?submitLabel:'申込内容を確認する';if(value)$('applicationReview').focus()}
 function syncPaymentChoice(){const field=$('applicationPaymentChoices');if(!field)return;const free=currentFee().amount===0;field.hidden=free;field.disabled=free}
 form.addEventListener('change',()=>{sync();syncPaymentChoice()});sync();syncPaymentChoice();
@@ -2298,13 +2313,13 @@ def render_event_form_html(params, user):
         '<p id="onlinePricePreview" role="status" aria-live="polite"></p>'
         '<p>サービス利用料は参加費の10％（決済処理費・利用料に係る消費税込み）です。注文総額から1円未満を切り上げて控除します。まとめて申し込む場合は端数差が生じることがあります。</p></div>')
     body = body.replace('<div class="field"><label>損益分岐点', online_fields+'<div class="field"><label>損益分岐点')
-    body = body.replace('value="individual">個人参加</option>', 'value="individual">個人のみ</option>').replace('value="team">チーム参加</option>', 'value="team">チームのみ</option>').replace('value="both">個人・チーム参加</option>', 'value="both">個人・チーム両方</option>')
+    body = body.replace('value="individual">個人参加</option>', 'value="individual">個人参加のみ</option>').replace('value="team">チーム参加</option>', 'value="team">チーム参加のみ</option>').replace('value="both">個人・チーム参加</option>', 'value="both">個人参加・チーム参加（選択可）</option>')
     initial['legacy_shared_pricing'] = bool(event_id and initial.get('participation_type') == 'both'
                                            and initial.get('fee_amount') is not None
                                            and all(initial.get(key) is None for key in ('individual_fee_amount', 'team_fee_amount')))
     legacy_choice = '<div class="field full"><label class="publication-consent"><input id="upgradeDualPricing" type="checkbox"> 従来の共通料金から個人・チーム別料金へ切り替える</label></div>' if initial['legacy_shared_pricing'] else ''
-    dual_fields = legacy_choice + ''.join(f'<div class="field{" dual-individual" if kind == "individual" else ""}" hidden><label for="{kind}_fee_amount">{label}当たりの参加費 [円]</label><input id="{kind}_fee_amount" type="text" inputmode="numeric" maxlength="20" placeholder="例：{example}" disabled></div>'
-                          for kind, label, example in (('individual', '1人', '2,500'), ('team', '1チーム', '15,000')))
+    dual_fields = legacy_choice + ''.join(f'<div class="field{" dual-individual" if kind == "individual" else ""}" hidden><label for="{kind}_fee_amount">{label}費 [円 / {unit}]</label><input id="{kind}_fee_amount" type="text" inputmode="numeric" maxlength="20" placeholder="例：{example}" disabled></div>'
+                          for kind, label, unit, example in (('individual', '個人参加', '1人', '2,500'), ('team', 'チーム参加', '1チーム', '15,000')))
     body = body.replace('<div class="field full" id="onlinePricing"', dual_fields + '<p class="field full help" id="dualCapacityHelp" hidden>定員・最低開催人数は、個人参加者とチームのメンバーを含む合計人数です。</p><div class="field full" id="onlinePricing"')
     body = body.replace('<div id="eventPreview" class="preview">入力内容を確認してください。</div>', '<div id="eventPreview" class="preview">入力内容を確認してください。</div><label class="publication-consent"><input type="checkbox" id="publicationConsistency" required> 参加方式・料金・支払方法・参加条件が、募集の説明と一致していることを確認しました。</label>')
     if online_available or initial.get("payment_method") == "online":
@@ -2359,8 +2374,8 @@ function usesDualPricing(){return $('participation_type').value==='both'&&(!init
 function fill(){ids.forEach(id=>{if(!$(id))return;let value=initialEvent[id]??'';if(initialEvent.payment_method==='online'&&['individual_fee_amount','team_fee_amount'].includes(id))value=initialEvent[id.replace('_fee_amount','_online_price_input')]??value;if(['starts_at','ends_at','application_deadline'].includes(id))value=toInput(value);$(id).value=value});if($('upgradeDualPricing'))$('upgradeDualPricing').checked=initialEvent.individual_fee_amount!=null&&initialEvent.team_fee_amount!=null;if(!$('organizer_contact_email').value)$('organizer_contact_email').value=defaultEmail||''}
 function showStep(next){step=Math.max(0,Math.min(2,next));document.querySelectorAll('[data-step]').forEach(el=>el.classList.toggle('active',Number(el.dataset.step)===step));document.querySelectorAll('[data-step-label]').forEach(el=>el.classList.toggle('active',Number(el.dataset.stepLabel)===step));$('backStep').hidden=step===0;$('nextStep').hidden=step===2;$('publishEvent').hidden=step!==2;if(step===2)preview()}
 function payload(status){syncOnlinePrice();const obj={event_id:initialEvent.event_id||'',status};ids.forEach(id=>obj[id]=$(id).value);for(const key of ['fee_amount','target_total_amount','online_price_input','individual_fee_amount','team_fee_amount'])obj[key]=normalizeFee(obj[key]);if(usesDualPricing()){for(const kind of ['individual','team']){const key=kind+'_fee_amount',raw=obj[key];if(obj.payment_method==='online'){obj[kind+'_online_price_input']=raw;obj[key]=/^\d+$/.test(raw)?String(onlineGross(raw,obj.online_pricing_mode)):''}}const values=[obj.individual_fee_amount,obj.team_fee_amount];obj.fee_amount=values.every(v=>/^\d+$/.test(v))?String(Math.max(...values.map(Number))):''}else{delete obj.individual_fee_amount;delete obj.team_fee_amount}if(obj.fee_amount==='0')obj.payment_method='free';if($('hostFeeConsent')){obj.host_fee_accepted=$('hostFeeConsent').checked;obj.host_fee_policy_version=$('hostFeeConsent').dataset.policyVersion}return obj}
-function previewFee(p){const suffix=p.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':'';if(p.individual_fee_amount!=null&&p.team_fee_amount!=null)return '個人：'+Number(p.individual_fee_amount).toLocaleString()+'円 / 1人、チーム：'+Number(p.team_fee_amount).toLocaleString()+'円 / 1チーム'+suffix;return Number(p.fee_amount)===0?'無料':Number(p.fee_amount).toLocaleString()+'円 / '+p.fee_unit+suffix}
-function preview(){const p=payload('published');const fields=[['募集種別・競技',p.event_type+' / '+p.sport_category],['開催日時',p.starts_at.replace('T',' ')],['会場',p.prefecture+' / '+p.location],['参加単位',({individual:'個人参加',team:'チーム参加',both:'個人・チーム参加'})[p.participation_type]],['定員',p.capacity?p.capacity+p.capacity_unit:'定員なし'],['最低開催数',p.minimum_participants?p.minimum_participants+p.capacity_unit:'未設定（従来の受付）'],['参加費',previewFee(p)],['支払方法',({free:'-',on_site:'現地払い',bank_transfer:'口座振込',on_site_or_bank_transfer:'現地払い・口座振込（参加者が選択）',online:'オンラインカード決済'})[p.payment_method]],['受付方式',p.acceptance_mode==='approval'?'主催者承認制':'先着順'],['応募締切',p.application_deadline.replace('T',' ')||'開催日時まで'],['主催者',p.organizer_name],['内容',p.description],['参加条件',p.eligibility||'特に設定されていません'],['キャンセル・中止条件',p.cancellation_policy]];$('eventPreview').innerHTML=`<h3>${esc(p.title||'タイトル未入力')}</h3><dl>${fields.filter(([k])=>k!=='支払方法'||Number(p.fee_amount)!==0).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v||'未入力')}</dd>`).join('')}</dl>`}
+function previewFee(p){const suffix=p.payment_method==='online'?'（サービス利用料込み・追加手数料なし）':'';if(p.individual_fee_amount!=null&&p.team_fee_amount!=null)return '個人参加：'+Number(p.individual_fee_amount).toLocaleString()+'円 / 1人 または チーム参加：'+Number(p.team_fee_amount).toLocaleString()+'円 / 1チーム'+suffix;return Number(p.fee_amount)===0?'無料':Number(p.fee_amount).toLocaleString()+'円 / '+p.fee_unit+suffix}
+function preview(){const p=payload('published');const fields=[['募集種別・競技',p.event_type+' / '+p.sport_category],['開催日時',p.starts_at.replace('T',' ')],['会場',p.prefecture+' / '+p.location],['参加方法',({individual:'個人参加',team:'チーム参加',both:'個人参加またはチーム参加'})[p.participation_type]],['定員',p.capacity?p.capacity+p.capacity_unit:'定員なし'],['最低開催数',p.minimum_participants?p.minimum_participants+p.capacity_unit:'未設定（従来の受付）'],['参加費',previewFee(p)],['支払方法',({free:'-',on_site:'現地払い',bank_transfer:'口座振込',on_site_or_bank_transfer:'現地払い・口座振込（参加者が選択）',online:'オンラインカード決済'})[p.payment_method]],['受付方式',p.acceptance_mode==='approval'?'主催者承認制':'先着順'],['応募締切',p.application_deadline.replace('T',' ')||'開催日時まで'],['主催者',p.organizer_name],['内容',p.description],['参加条件',p.eligibility||'特に設定されていません'],['キャンセル・中止条件',p.cancellation_policy]];$('eventPreview').innerHTML=`<h3>${esc(p.title||'タイトル未入力')}</h3><dl>${fields.filter(([k])=>k!=='支払方法'||Number(p.fee_amount)!==0).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v||'未入力')}</dd>`).join('')}</dl>`}
 async function loadOrganizations(){try{const orgs=await (await fetch('/api/my-organizations')).json();if(!Array.isArray(orgs))return;const select=$('linked_circle_id');const current=initialEvent.linked_circle_id||'';orgs.forEach(o=>{const op=document.createElement('option');op.value=o.circle_id;op.textContent=`${o.circle_name}（${o.university_name||o.prefecture||''}）`;if(o.circle_id===current)op.selected=true;select.append(op)})}catch(_){}}
 const required=['sport_category','title','starts_at','prefecture','location','description','organizer_name','organizer_contact_email','cancellation_policy'];
 if(initialEvent.minimum_participants)required.push('minimum_participants');
@@ -2379,13 +2394,14 @@ function onlineGross(value,mode){const amount=BigInt(value);return mode==='net'?
 function syncOnlinePrice(){
  const online=$('payment_method').value==='online',panel=$('onlinePricing');if(!panel)return;
  const both=usesDualPricing();panel.hidden=!online;$('online_price_input').required=online&&!both;$('online_price_input').hidden=both;$('onlinePriceLabel').hidden=both;$('fee_amount').readOnly=online||initialEvent.formation_locked;
- for(const kind of ['individual','team']){const input=$(kind+'_fee_amount');input.readOnly=!!initialEvent.formation_locked;input.labels[0].textContent=(kind==='team'?'1チーム':'1人')+'当たりの'+(online&&$('online_pricing_mode').value==='net'?'受取希望額':'参加費')+' [円]'}
- $('fee_amount').labels[0].textContent=(online?'公開する参加費':($('fee_unit').value||'1人')+'当たりの参加費')+' [円]';
+ for(const kind of ['individual','team']){const input=$(kind+'_fee_amount'),team=kind==='team';input.readOnly=!!initialEvent.formation_locked;input.labels[0].textContent=(team?'チーム参加':'個人参加')+(online&&$('online_pricing_mode').value==='net'?'の受取希望額':'費')+' [円 / '+(team?'1チーム':'1人')+']'}
+  const modeLabel=({individual:'個人参加',team:'チーム参加',both:'共通参加'})[$('participation_type').value]||'参加';
+  $('fee_amount').labels[0].textContent=(online?'公開する':'')+modeLabel+'費 [円 / '+($('fee_unit').value||'1人')+']';
  $('online_price_input').readOnly=!!initialEvent.formation_locked;$('online_pricing_mode').disabled=!!initialEvent.formation_locked;
  if(!online)return;
- if(both){const values=['individual','team'].map(kind=>normalizeFee($(kind+'_fee_amount').value));if(!values.every(v=>/^\d{1,9}$/.test(v))){$('fee_amount').value='';$('onlinePricePreview').textContent='個人・チームそれぞれの整数円を入力してください';return}const amounts=values.map(v=>onlineGross(v,$('online_pricing_mode').value));$('fee_amount').value=String(amounts.reduce((a,b)=>a>b?a:b));$('onlinePricePreview').textContent='公開する参加費：個人 '+amounts[0].toLocaleString()+'円 / 1人、チーム '+amounts[1].toLocaleString()+'円 / 1チーム';return}
+ if(both){const values=['individual','team'].map(kind=>normalizeFee($(kind+'_fee_amount').value));if(!values.every(v=>/^\d{1,9}$/.test(v))){$('fee_amount').value='';$('onlinePricePreview').textContent='個人参加費・チーム参加費それぞれの整数円を入力してください';return}const amounts=values.map(v=>onlineGross(v,$('online_pricing_mode').value));$('fee_amount').value=String(amounts.reduce((a,b)=>a>b?a:b));$('onlinePricePreview').textContent='公開する参加費：個人参加 '+amounts[0].toLocaleString()+'円 / 1人 または チーム参加 '+amounts[1].toLocaleString()+'円 / 1チーム';return}
  const mode=$('online_pricing_mode').value||'net',raw=normalizeFee($('online_price_input').value),unit=$('fee_unit').value||'1人';
- $('onlinePriceLabel').textContent=unit+'当たりの'+(mode==='net'?'受取希望額':'参加費')+' [円]';
+ $('onlinePriceLabel').textContent=modeLabel+(mode==='net'?'の受取希望額':'費')+' [円 / '+unit+']';
  if(!/^\d{1,9}$/.test(raw)){$('onlinePricePreview').textContent='整数円を入力してください';$('fee_amount').value='';return}
  const value=BigInt(raw),gross=mode==='net'?(value*10000n+8999n)/9000n:value,fee=(gross*1000n+9999n)/10000n;
  $('fee_amount').value=String(gross);
@@ -5587,7 +5603,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
         try:
             with connect() as conn:
                 conn.execute('begin immediate')
-                detected = login_security.record_failure(conn,SESSION_SECRET,self.client_address[0],method,audit)
+                detected = login_security.record_failure(conn,SESSION_SECRET,self.request_peer(),method,audit)
             if detected:
                 log('login security: repeated authentication failures; see /admin/security')
         except Exception as exc:
@@ -5659,7 +5675,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 email = guests.email_address(data.get('email'))
                 available = event_availability(event)[1] and event['payment_method'] != 'online'
                 with connect() as conn:
-                    token = guests.reserve_link(conn,eid,email,self.client_address[0],SESSION_SECRET,available,
+                    token = guests.reserve_link(conn,eid,email,self.request_peer(),SESSION_SECRET,available,
                                                 name=data.get('name'))
                 if token:
                     link = SITE_BASE_URL.rstrip('/')+url+'/verify#'+token
@@ -6047,7 +6063,7 @@ class Handler(delivery.DeliveryMixin, BaseHTTPRequestHandler):
                 # init_db completes before the listener starts. Catalog counts
                 # are diagnostics (/api/summary), not HTTP readiness checks.
                 health = {"ok": True, "check": "http"}
-                if revision := os.environ.get("RENDER_GIT_COMMIT"):
+                if revision := (os.environ.get("RENDER_GIT_COMMIT") or os.environ.get("CIRCLEMATCH_RELEASE")):
                     health['revision'] = revision
                 self.send_json(health)
             elif parsed.path == "/robots.txt":
@@ -7138,7 +7154,7 @@ def event_fee_value(data, key="fee_amount", label="参加費", maximum=10000000)
 
 
 def event_participation_label(value):
-    return {"individual": "個人参加", "team": "チーム参加", "both": "個人・チーム参加"}.get(value, value)
+    return {"individual": "個人参加", "team": "チーム参加", "both": "個人参加またはチーム参加"}.get(value, value)
 
 
 def event_acceptance_label(value):

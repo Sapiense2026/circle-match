@@ -45,9 +45,25 @@ class DualPricingTests(unittest.TestCase):
         event = self.app.get_event(eid)
         self.assertEqual((event['individual_fee_amount'], event['team_fee_amount']), (2500, 15000))
         for text in (self.app.render_event_detail_html(eid), self.app.event_fee_text(event),
-                     self.app.event_share_dialog(event)[1]):
-            self.assertIn('2,500円', text)
-            self.assertIn('15,000円', text)
+                     self.app.event_share_dialog(event)[1], self.app.render_event_cards([event])):
+            self.assertIn('個人参加：2,500円 / 1人 または チーム参加：15,000円 / 1チーム', text)
+
+    def test_application_choices_and_review_label_only_the_selected_rate(self):
+        eid = self.save(individual_fee_amount='3000', team_fee_amount='20000')
+        for guest in (False, True):
+            page = BeautifulSoup(self.app.render_event_apply_html(eid, self.person, guest=guest), 'html.parser')
+            self.assertEqual(page.select_one('#participationChoices').parent.legend.get_text(), '参加方法（いずれか一方）')
+            choices = page.select('#participationChoices label')
+            self.assertEqual(len(choices), 2)
+            individual, team = '個人参加：3,000円 / 1人', 'チーム参加：20,000円 / 1チーム'
+            self.assertEqual([choice.get_text(strip=True) for choice in choices], [individual, team])
+            self.assertEqual([choice['value'] for choice in page.select('#participationChoices input[checked]')], ['individual'])
+            for target in ('#applicationUnitFee', '#applicationReviewUnitFee'):
+                self.assertEqual(page.select_one(target).get_text(), individual)
+            script = '\n'.join(tag.get_text() for tag in page.find_all('script'))
+            self.assertIn(individual, script)
+            self.assertIn(team, script)
+            self.assertIn("['applicationUnitFee','applicationReviewUnitFee']", script)
 
     def test_individual_group_and_team_have_different_totals(self):
         eid = self.save()
@@ -197,7 +213,7 @@ class DualPricingTests(unittest.TestCase):
         event = self.app.get_event(self.save(title='大会' * 60, individual_fee_amount=10000000, team_fee_amount=10000000))
         script = self.app.event_share_dialog(event)[1]
         data, _ = json.JSONDecoder().raw_decode(script.split('const data=', 1)[1])
-        self.assertIn('個人10,000,000円/チーム10,000,000円', data['xText'])
+        self.assertIn('個人参加10,000,000円 または チーム参加10,000,000円', data['xText'])
         self.assertLessEqual(sum(1 if ord(c) < 128 else 2 for c in data['xText']) + 24, 280)
 
 

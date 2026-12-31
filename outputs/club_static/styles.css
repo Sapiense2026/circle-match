@@ -37,6 +37,10 @@ body.cm-club{--bg:#131719;--ink:#f2f5f2;--muted:#a5afaa;--line:#343c38;--accent:
 .cm-club .home-latest-date{flex-basis:auto;white-space:normal;color:#d9f66f}
 .cm-club :is(.detail-main p,.detail-side p,.field label,.my-card p,.stepper span,.application-brief dt){color:#b4bdb7}
 .cm-club .detail-side .club-side-fee{color:#f2f5f2}.cm-club .stepper span.active{color:#d9f66f;border-color:#d9f66f}
+.cm-club #participationChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}
+.cm-club #participationChoices label{padding:10px 12px;border:1px solid #47514a;border-radius:6px;overflow-wrap:anywhere}
+.cm-club #participationChoices label:has(input:checked){border-color:var(--accent);background:#27301d}
+.cm-club #participationChoices input{flex:none}
 .cm-club :is(.preview,.status,.notification,.application-recap,.form-section,.mypage-tabs button,.ux-dialog,.share-dialog){background:#202722;color:#f2f5f2;border-color:#47514a}
 .cm-club .mypage-tabs button.active{background:#d9f66f;color:#1b2412;border-color:#d9f66f}.cm-club .field-grid{padding:0}.cm-club .form-section{border-radius:6px}
 .cm-club .venue-directory{--green:#d9f66f;--ink:#f2f5f2;--muted:#a5afaa;--border:#47514a}
@@ -64,3 +68,6 @@ body.cm-club{--bg:#131719;--ink:#f2f5f2;--muted:#a5afaa;--line:#343c38;--accent:
 @media(max-width:760px){.cm-club .directory-context~.club-sport-section{margin:16px -20px 22px}.cm-club .signin-main{grid-template-columns:1fr;gap:24px;margin:28px auto}.cm-club .signin-main .panel{padding:20px}.cm-club .signin-main h1{font-size:25px}.cm-club:has(.signin-main) .top{min-height:64px}.cm-club .signin-main .signin-lead{font-size:17px}}
 @media(max-width:760px){.cm-club .main-nav :is(.cm-bell,.cm-settings){width:44px;min-width:44px;min-height:44px;padding:12px}}
 @media(max-width:370px){.cm-club .directory-context~.club-sport-section{margin-inline:-16px}}
+.cm-club .detail-meta{column-gap:20px}
+.cm-club .detail-meta>div{min-width:0}
+.cm-club .detail-meta strong{white-space:normal;overflow-wrap:anywhere}

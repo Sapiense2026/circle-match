@@ -349,6 +349,14 @@ SEARCH_CRAWLER_DAILY_BUDGET = CrawlerDailyBudget(
     body_bytes=SEARCH_CRAWLER_BODY_BYTES_PER_DAY)
 
 
+def local_nginx():
+    return os.getenv('CIRCLEMATCH_LOOPBACK_PROXY') == 'nginx'
+
+
+def enforce_public_limits():
+    return bool(os.environ.get('RENDER')) or local_nginx()
+
+
 class DeliveryMixin:
     def setup(self):
         super().setup()
@@ -432,7 +440,18 @@ class DeliveryMixin:
         self.send_public(body, 'text/html; charset=utf-8', max_age=max_age,
                          vary='Cookie, Authorization, Accept-Encoding', edge_age=edge_age)
 
+    def request_peer(self):
+        peer = self.client_address[0]
+        if local_nginx() and peer == '127.0.0.1':
+            # Only the dedicated loopback proxy may supply this header.
+            addresses = self.headers.get_all('X-Real-IP', [])
+            if len(addresses) == 1 and '%' not in addresses[0]:
+                return client_address(addresses[0].strip()) or peer
+        return peer
+
     def observed_client(self):
+        if local_nginx():
+            return self.request_peer()
         return client_address(self.client_address[0], self.headers.get('X-Forwarded-For', ''),
                               True, self.headers.get('CF-Connecting-IP', ''))
 
@@ -442,7 +461,7 @@ class DeliveryMixin:
         limited_path = (public_document(self.path) or public_asset
                         or path in CRAWLER_ENTRY_PAGES | CRAWLER_PUBLIC_CATALOGS)
         if (getattr(self, 'command', 'GET') != 'GET'
-                or not os.environ.get('RENDER') or not limited_path):
+                or not enforce_public_limits() or not limited_path):
             self._delivery_guard = 'not_target'
             return True
         if self.headers.get('Cookie'):
@@ -515,7 +534,7 @@ class DeliveryMixin:
         self.wfile.write(body)
 
     def catalog_allowed(self, paginated):
-        if not os.environ.get('RENDER'):
+        if not enforce_public_limits():
             return True
         address = self.observed_client()
         if address is None or LIMITER.allow(address, paginated):

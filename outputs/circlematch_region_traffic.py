@@ -13,6 +13,10 @@ PROTECTED = ('Cookie', 'Authorization', 'Referer', 'Origin', 'If-None-Match',
              'If-Modified-Since', 'Sec-Fetch-User', 'Sec-Fetch-Mode', 'Sec-Fetch-Site',
              'Sec-Fetch-Dest', 'Sec-CH-UA', 'Upgrade-Insecure-Requests',
              'X-Requested-With', 'Accept-Language', 'Purpose', 'Sec-Purpose')
+# A validator alone is not a navigation when a client explicitly names
+# GoogleOther. Keep validators as an exemption for unclassified browsers.
+VALIDATORS = ('If-None-Match', 'If-Modified-Since')
+OTHER_EXEMPT = tuple(k for k in PROTECTED if k not in VALIDATORS)
 SEARCH = ('google', 'bing', 'applebot', 'duckduck', 'yahoo', 'yandex', 'baidu',
           'oai-searchbot', 'chatgpt-user', 'meta-webindexer')
 REGION_PRODUCTS = ('GoogleOther', 'AhrefsBot', 'SemrushBot', 'Bytespider', 'MJ12bot')
@@ -90,7 +94,9 @@ class RegionTraffic:
             counts['total'] += 1
             if other:
                 counts['google_other'] += 1
-                if not navigation:
+                if any(headers.get(k) for k in VALIDATORS):
+                    counts['googleother_revalidation'] += 1
+                if not any(headers.get(k) for k in OTHER_EXEMPT):
                     result = 'googleother'
             elif any(k in agent for k in GOOGLE_SEARCH):
                 counts['google_search_family'] += 1

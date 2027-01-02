@@ -68,10 +68,12 @@ class SequenceTests(unittest.TestCase):
                        ' AdsBot-Google', ' Mediapartners-Google'):
             self.assertEqual(self.check(target(2), agent='Mozilla/5.0 GoogleOther'+suffix), 'pass')
         for k in PROTECTED:
-            self.assertEqual(self.check(target(3), agent=agent, **{k:'1'}), 'pass')
+            expected = 'googleother' if k in ('If-None-Match', 'If-Modified-Since') else 'pass'
+            self.assertEqual(self.check(target(3), agent=agent, **{k:'1'}), expected)
         self.t = 65
         self.check(target(0))
-        self.assertEqual(self.reports[0]['counts']['denied_googleother'], 2)
+        self.assertEqual(self.reports[0]['counts']['denied_googleother'], 4)
+        self.assertEqual(self.reports[0]['counts']['googleother_revalidation'], 2)
         self.assertNotIn('Chrome/', json.dumps(self.reports))
 
     def test_concurrent_and_capacity(self):
@@ -102,6 +104,22 @@ class SequenceTests(unittest.TestCase):
 
 class RegionHttpTests(IsolatedAppHttpCase):
     call = test_delivery.DeliveryTests.call
+
+    def test_conditional_googleother_stops_before_render_but_search_revalidates(self):
+        path = target(0)
+        with patch.dict(os.environ, {'RENDER':'true'}):
+            status, _, hdr = self.call(path, {'User-Agent':'Mozilla/5.0'})
+            self.assertEqual(status, 200)
+            check = {'If-None-Match':hdr['ETag']}
+            with patch.object(self.app, 'render_public_html', side_effect=AssertionError) as render:
+                for header in (check, {'If-Modified-Since':'Thu, 01 Jan 2026 00:00:00 GMT'}):
+                    request = {**header, 'User-Agent':'Mozilla/5.0 (compatible; GoogleOther)'}
+                    status, body, denied = self.call(path, request)
+                    self.assertEqual((status, body), (403, b''))
+                    self.assertIn('no-store', denied['CDN-Cache-Control'])
+                render.assert_not_called()
+            for ua in ('Mozilla/5.0', 'Googlebot/2.1', 'Mozilla/5.0 Google-InspectionTool'):
+                self.assertEqual(self.call(path, {**check, 'User-Agent':ua})[:2], (304,b''))
 
     def test_googlebot_policy_separate_from_googleother_for_both_query_orders(self):
         from re import escape, match

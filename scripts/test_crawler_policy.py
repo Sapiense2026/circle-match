@@ -190,9 +190,35 @@ class CrawlerPolicyHttpTests(unittest.TestCase):
             self.assertTrue(self.stats.ready.wait_for(lambda: len(self.stats.rows) > previous, timeout=3))
         return result
 
-    def test_distributed_training_and_ads_share_family_rate(self):
+    def test_training_fetches_are_rejected_even_with_available_budget(self):
+        for agent in ('Mozilla/5.0 (compatible; GPTBot/1.4; +https://openai.com/gptbot)',
+                      'meta-externalagent/1.1', 'GpTbOt', 'META-EXTERNALAGENT',
+                      'GPTBot OAI-SearchBot'):
+            for path in ('/', '/?tab=db&places=example', '/circles/sample',
+                         '/assets/hero-court.png', '/api/venues', '/sitemap.xml'):
+                with self.subTest(agent=agent, path=path):
+                    code, body, headers = self.call(path, agent)
+                    self.assertEqual((code, body, headers['Content-Length']), (403, b'', '0'))
+                    self.assertEqual(headers['Cache-Control'], 'no-store')
+                    self.assertEqual(headers['CDN-Cache-Control'], 'no-store')
+                    self.assertNotIn('Retry-After', headers)
+                    self.assertEqual(self.stats.rows[-1]['decision'], 'training_denied')
+                    self.assertEqual(self.stats.rows[-1]['body_bytes'], 0)
+        self.assertEqual(self.budget.requests, 0)
+        self.assertEqual(self.search_budget.requests, 0)
+
+    def test_training_opt_out_preserves_policy_and_health_checks(self):
+        for agent in ('GPTBot', 'meta-externalagent'):
+            for header in ({'Cookie': 'test=1'}, {'If-None-Match': '*'}, {'Accept-Encoding': 'gzip'}):
+                self.assertEqual(self.call('/', agent, header)[:2], (403, b''))
+            for path in ('/robots.txt', '/healthz'):
+                self.assertEqual(self.call(path, agent)[0], 200)
+            self.assertEqual(self.call('/api/payments/webhook', agent, method='POST')[0], 200)
+        self.assertEqual(self.call('/', 'ExampleGPTBotPreview')[0], 200)
+
+    def test_distributed_ads_share_family_rate(self):
         for address in ('192.0.2.1', '192.0.2.2'):
-            self.assertEqual(self.call(agent='meta-externalagent',
+            self.assertEqual(self.call(agent='meta-externalads',
                                       headers={'CF-Connecting-IP': address})[0], 200)
         status, body, headers = self.call(agent='meta-externalads',
                                          headers={'CF-Connecting-IP': '192.0.2.3'})
@@ -252,24 +278,24 @@ class CrawlerPolicyHttpTests(unittest.TestCase):
         for _ in range(18):
             self.assertEqual(self.call(agent='ChatGPT-User')[0], 200)
         self.assertEqual(self.call(agent='OAI-SearchBot')[0], 200)
-        self.assertEqual(self.call(agent='GPTBot')[0], 200)
+        self.assertEqual(self.call(agent='GPTBot')[0], 403)
+        self.assertEqual(self.call(agent='ChatGPT-User')[0], 200)
         self.assertEqual(self.call(agent='ChatGPT-User')[0], 429)
         self.assertEqual(self.stats.rows[-1]['limit'], 'family')
 
     def test_rejected_training_flood_does_not_spend_preview_family_tokens(self):
-        self.assertEqual(self.call(agent='meta-externalagent')[0], 200)
-        self.assertEqual(self.call(agent='meta-externalagent')[0], 200)
-        for _ in range(10):
-            self.assertEqual(self.call(agent='meta-externalagent')[0], 429)
-        for _ in range(18):
+        for _ in range(12):
+            self.assertEqual(self.call(agent='meta-externalagent')[0], 403)
+        for _ in range(20):
             self.assertEqual(self.call(agent='facebookexternalhit')[0], 200)
+        self.assertEqual(self.budget.requests, 0)
 
     def test_authenticated_and_browser_requests_bypass_exhausted_budget(self):
         self.budget.request_limit = 0
         for extra, decision in (({'Cookie': 'cm_session=not-a-real-session'}, 'exempt_cookie'),
                                 ({'Authorization': 'Basic not-a-real-credential'}, 'exempt_authorization')):
             for _ in range(4):
-                status, _, headers = self.call('/venues', 'GPTBot', extra)
+                status, _, headers = self.call('/venues', 'SemrushBot', extra)
                 self.assertEqual(status, 200)
                 self.assertEqual(self.stats.rows[-1]['decision'], decision)
                 self.assertEqual(headers['Cache-Control'], 'no-store')
@@ -278,23 +304,23 @@ class CrawlerPolicyHttpTests(unittest.TestCase):
             self.assertEqual(self.stats.rows[-1]['decision'], 'not_target')
         self.assertEqual(self.budget.requests, 0)
 
-    def test_private_auth_payment_and_share_routes_bypass_even_for_training(self):
+    def test_private_auth_payment_and_share_routes_bypass_rate_budget(self):
         self.budget.request_limit = 0
         paths = ('/healthz', '/api/me', '/api/notifications/unread', '/auth/google/callback',
                  '/events/new', '/events/event/apply', '/events/event/guest', '/events/event',
                  '/invitations/private-link', '/api/payments/webhook', '/api/payments/connect-webhook')
         for path in paths:
-            self.assertEqual(self.call(path, 'GPTBot')[0], 200, path)
+            self.assertEqual(self.call(path, 'SemrushBot')[0], 200, path)
             self.assertEqual(self.stats.rows[-1]['decision'], 'not_target')
         for path in ('/api/auth/supabase', '/api/payments/webhook', '/settings', '/'):
-            self.assertEqual(self.call(path, 'GPTBot', method='POST')[0], 200, path)
+            self.assertEqual(self.call(path, 'SemrushBot', method='POST')[0], 200, path)
             self.assertEqual(self.stats.rows[-1]['decision'], 'not_target')
         self.assertEqual(self.budget.requests, 0)
 
     def test_global_daily_request_budget_spans_crawler_families(self):
         self.budget.request_limit = 2
-        self.assertEqual(self.call(agent='GPTBot')[0], 200)
-        self.assertEqual(self.call(agent='meta-externalagent')[0], 200)
+        self.assertEqual(self.call(agent='SemrushBot')[0], 200)
+        self.assertEqual(self.call(agent='meta-externalads')[0], 200)
         status, body, headers = self.call(agent='AhrefsBot')
         self.assertEqual(status, 429)
         self.assertEqual(json.loads(body)['error'], 'crawler_daily_budget')
@@ -304,32 +330,32 @@ class CrawlerPolicyHttpTests(unittest.TestCase):
 
     def test_daily_byte_ledger_counts_actual_compressed_body_and_blocks_next_request(self):
         self.budget.byte_limit = 1
-        status, encoded, headers = self.call(agent='GPTBot', headers={'Accept-Encoding': 'gzip'})
+        status, encoded, headers = self.call(agent='SemrushBot', headers={'Accept-Encoding': 'gzip'})
         self.assertEqual(status, 200)
         self.assertEqual(gzip.decompress(encoded), PublicHandler.body)
         self.assertEqual(headers['Content-Encoding'], 'gzip')
         self.assertEqual(self.budget.body_bytes, len(encoded))
         self.assertLess(self.budget.body_bytes, len(PublicHandler.body))
         self.assertEqual(self.stats.rows[-1]['encoding'], 'gzip')
-        self.assertEqual(self.call(agent='meta-externalagent')[0], 429)
+        self.assertEqual(self.call(agent='meta-externalads')[0], 429)
         self.assertEqual(self.stats.rows[-1]['encoding'], 'identity')
 
     def test_conditional_304_counts_zero_body_but_still_a_request(self):
-        _, _, headers = self.call(agent='GPTBot', headers={'Accept-Encoding': 'gzip'})
+        _, _, headers = self.call(agent='SemrushBot', headers={'Accept-Encoding': 'gzip'})
         before = self.budget.body_bytes
-        status, body, _ = self.call(agent='GPTBot', headers={
+        status, body, _ = self.call(agent='SemrushBot', headers={
             'Accept-Encoding': 'gzip', 'If-None-Match': headers['ETag']})
         self.assertEqual((status, body), (304, b''))
         self.assertEqual(self.budget.body_bytes, before)
         self.assertEqual(self.budget.requests, 2)
         self.assertEqual(self.stats.rows[-1]['body_bytes'], 0)
 
-    def test_public_catalogs_share_training_guard_but_private_api_does_not(self):
+    def test_public_catalogs_share_crawler_guard_but_private_api_does_not(self):
         self.budget.request_limit = 0
         for path in ('/api/venues?view=page', '/api/tennis-courts'):
-            self.assertEqual(self.call(path, 'GPTBot')[0], 429)
+            self.assertEqual(self.call(path, 'SemrushBot')[0], 429)
             self.assertEqual(self.call(path, 'Mozilla/5.0')[0], 200)
-        self.assertEqual(self.call('/api/me', 'GPTBot')[0], 200)
+        self.assertEqual(self.call('/api/me', 'SemrushBot')[0], 200)
 
     def test_no_new_limit_outside_render_deployment(self):
         self.budget.request_limit = 0
@@ -346,7 +372,7 @@ class CrawlerPolicyHttpTests(unittest.TestCase):
                 raise OSError('synthetic diagnostic failure')
 
         with patch.object(delivery, 'STATS', BrokenStats()):
-            request = Request(self.base + '/', headers={'User-Agent': 'GPTBot', 'Accept-Encoding': 'gzip'})
+            request = Request(self.base + '/', headers={'User-Agent': 'SemrushBot', 'Accept-Encoding': 'gzip'})
             with urlopen(request, timeout=5) as response:
                 self.assertEqual(response.status, 200)
                 body = response.read()

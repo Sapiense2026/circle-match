@@ -5,6 +5,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import threading
 import time
 from urllib.parse import parse_qsl, urlsplit
@@ -14,6 +15,13 @@ PUBLIC_LISTINGS = {'/', '/events', '/venues', '/circles', '/social', '/social/ci
 PUBLIC_INFORMATION = {'/privacy', '/terms', '/operator', '/about-data', '/contact'}
 CRAWLER_ENTRY_PAGES = {'/signin', '/settings'}
 CRAWLER_PUBLIC_CATALOGS = {'/api/venues', '/api/tennis-courts'}
+# These are self-declared products, not authenticated identities. Keep the
+# robots.txt opt-out and the origin policy in sync. Search and previews use
+# different product tokens and keep their existing limits.
+TRAINING_BOTS = ('GPTBot', 'meta-externalagent')
+TRAINING_PRODUCT = re.compile(
+    r'(?<![a-z0-9_-])(?:' + '|'.join(map(re.escape, TRAINING_BOTS)) + r')(?![a-z0-9_-])',
+    re.IGNORECASE | re.ASCII)
 # Shared only by nonessential automated crawlers, never ordinary visitors.
 CRAWLER_REQUESTS_PER_MINUTE = 2
 CRAWLER_REQUESTS_PER_DAY = 120
@@ -22,7 +30,7 @@ SEARCH_CRAWLER_REQUESTS_PER_DAY = 600
 SEARCH_CRAWLER_BODY_BYTES_PER_DAY = 20 * 1024 * 1024
 GUARD_DECISIONS = {'not_target', 'exempt_cookie', 'exempt_authorization',
                    'protected_search', 'protected_service', 'user_preview',
-                   'limited_allowed', 'limited_denied'}
+                   'limited_allowed', 'limited_denied', 'training_denied'}
 DELIVERY_ENCODINGS = {'identity', 'gzip', 'other'}
 LIMIT_REASONS = {'none', 'minute', 'daily', 'family'}
 COMPRESSIBLE_TYPES = {'text/html', 'text/css', 'text/javascript', 'application/javascript',
@@ -457,11 +465,24 @@ class DeliveryMixin:
 
     def public_crawler_allowed(self):
         path = urlsplit(self.path).path
+        if getattr(self, 'command', 'GET') != 'GET' or not enforce_public_limits():
+            self._delivery_guard = 'not_target'
+            return True
+        agent = self.headers.get('User-Agent', '')
+        # Refuse before generating the page, looking up assets, or charging a
+        # shared rate budget. A cookie or conditional GET must not undo opt-out.
+        if path not in {'/robots.txt', '/healthz'} and TRAINING_PRODUCT.search(agent):
+            self._delivery_guard = 'training_denied'
+            self.send_response(403)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('CDN-Cache-Control', 'no-store')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return False
         public_asset = path.startswith('/assets/')
         limited_path = (public_document(self.path) or public_asset
                         or path in CRAWLER_ENTRY_PAGES | CRAWLER_PUBLIC_CATALOGS)
-        if (getattr(self, 'command', 'GET') != 'GET'
-                or not enforce_public_limits() or not limited_path):
+        if not limited_path:
             self._delivery_guard = 'not_target'
             return True
         if self.headers.get('Cookie'):
@@ -470,7 +491,6 @@ class DeliveryMixin:
         if self.headers.get('Authorization'):
             self._delivery_guard = 'exempt_authorization'
             return True
-        agent = self.headers.get('User-Agent', '')
         family, kind = client_group(agent), crawler_kind(agent)
         # Assets previously had no crawler guard. Extend only the automated
         # pools; user fetches/previews and ordinary traffic keep that behavior.

@@ -136,10 +136,27 @@ class DeliveryTests(IsolatedAppHttpCase):
                 return True
         with patch.dict(os.environ, {'RENDER': 'true'}), patch.object(delivery, 'CRAWLER_LIMITER', Record()):
             for address in ('192.0.2.1', '192.0.2.2'):
-                self.assertEqual(self.call('/', {'User-Agent': 'meta-externalagent', 'CF-Connecting-IP': address})[0], 200)
-            self.assertEqual(self.call('/signin', {'User-Agent': 'meta-externalagent'})[0], 200)
+                self.assertEqual(self.call('/', {'User-Agent': 'meta-externalads', 'CF-Connecting-IP': address})[0], 200)
+            self.assertEqual(self.call('/signin', {'User-Agent': 'meta-externalads'})[0], 200)
             self.assertEqual(self.call('/', {'User-Agent': 'Mozilla/5.0'})[0], 200)
         self.assertEqual(calls, ['meta-crawler', 'meta-crawler', 'meta-crawler'])
+
+    def test_robots_and_origin_refuse_training_only(self):
+        from urllib.robotparser import RobotFileParser
+        with patch.dict(os.environ, {'RENDER': 'true'}):
+            for agent in ('GPTBot', 'meta-externalagent'):
+                status, policy, _ = self.call('/robots.txt', {'User-Agent': agent})
+                self.assertEqual(status, 200)
+                parser = RobotFileParser()
+                parser.parse(policy.decode().splitlines())
+                for path in ('/', '/circles', '/assets/hero-court.png', '/sitemap.xml'):
+                    self.assertFalse(parser.can_fetch(agent, path))
+                    self.assertEqual(self.call(path, {'User-Agent': agent})[:2], (403, b''))
+                for normal in ('Mozilla/5.0', 'Googlebot', 'Bingbot', 'OAI-SearchBot',
+                               'facebookexternalhit', 'ChatGPT-User', 'meta-externalfetcher'):
+                    self.assertTrue(parser.can_fetch(normal, '/'))
+                    self.assertTrue(parser.can_fetch(normal, '/venues'))
+                    self.assertEqual(self.call('/', {'User-Agent': normal})[0], 200)
 
     def test_limit_applies_only_to_catalogs_not_login_health_or_applications(self):
         class Reject:

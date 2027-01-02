@@ -50,21 +50,21 @@ class AssetPolicyHttpTests(base.CrawlerPolicyHttpTests):
         super().setUp()
         self.server.RequestHandlerClass = AssetHandler
 
-    def test_training_png_bytes_enter_same_budget_as_public_html(self):
+    def test_limited_png_bytes_enter_same_budget_as_public_html(self):
         self.budget.byte_limit = 700000
-        status, body, headers = self.call('/assets/sports/tennis.png?v=never-log', 'meta-externalagent')
+        status, body, headers = self.call('/assets/sports/tennis.png?v=never-log', 'meta-externalads')
         self.assertEqual(status, 200)
         self.assertEqual(len(body), 732294)
         self.assertEqual(self.budget.body_bytes, len(body))
         self.assertEqual(self.stats.rows[-1]['decision'], 'limited_allowed')
         self.assertNotIn('Content-Encoding', headers)
-        self.assertEqual(self.call('/', 'meta-externalagent')[0], 429)
+        self.assertEqual(self.call('/', 'meta-externalads')[0], 429)
         self.assertEqual(self.stats.rows[-1]['limit'], 'daily')
         self.assertEqual(self.call('/assets/sports/tennis.png', 'Mozilla/5.0')[0], 200)
 
     def test_automated_and_ai_search_assets_are_restricted_but_other_clients_are_not(self):
         self.budget.request_limit = self.search_budget.request_limit = 0
-        for agent in ('GPTBot', 'meta-externalagent', 'meta-externalads', 'AhrefsBot',
+        for agent in ('meta-externalads', 'AhrefsBot',
                       'SemrushBot', 'UnknownSpider', 'OAI-SearchBot', 'meta-webindexer'):
             self.assertEqual(self.call('/assets/club/styles.css', agent)[0], 429, agent)
         for agent in ('Mozilla/5.0', 'Googlebot', 'bingbot', 'Applebot', 'ChatGPT-User',
@@ -73,7 +73,7 @@ class AssetPolicyHttpTests(base.CrawlerPolicyHttpTests):
                 self.assertEqual(self.call('/assets/club/styles.css', agent)[0], 200, agent)
                 self.assertEqual(self.stats.rows[-1]['decision'], 'not_target')
 
-    def test_search_assets_spend_search_budget_without_spending_training_budget(self):
+    def test_search_assets_spend_search_budget_without_spending_shared_budget(self):
         self.search_budget.byte_limit = 100
         self.assertEqual(self.call('/assets/hero.png', 'OAI-SearchBot')[0], 200)
         self.assertEqual(self.search_budget.body_bytes, len(AssetHandler.png))
@@ -94,14 +94,14 @@ class AssetPolicyHttpTests(base.CrawlerPolicyHttpTests):
         self.budget.request_limit = self.search_budget.request_limit = 0
         for headers, decision in (({'Cookie': 'synthetic-cookie'}, 'exempt_cookie'),
                                    ({'Authorization': 'Basic synthetic'}, 'exempt_authorization')):
-            self.assertEqual(self.call('/assets/image.png', 'GPTBot', headers)[0], 200)
+            self.assertEqual(self.call('/assets/image.png', 'SemrushBot', headers)[0], 200)
             self.assertEqual(self.stats.rows[-1]['decision'], decision)
         self.assertEqual(self.budget.requests, 0)
 
     def test_asset_conditional_response_keeps_validator_and_zero_byte_accounting(self):
-        _, _, headers = self.call('/assets/image.png', 'GPTBot')
+        _, _, headers = self.call('/assets/image.png', 'SemrushBot')
         before = self.budget.body_bytes
-        self.assertEqual(self.call('/assets/image.png', 'GPTBot', {'If-None-Match': headers['ETag']})[:2], (304, b''))
+        self.assertEqual(self.call('/assets/image.png', 'SemrushBot', {'If-None-Match': headers['ETag']})[:2], (304, b''))
         self.assertEqual(self.budget.body_bytes, before)
         self.assertEqual(self.budget.requests, 2)
 

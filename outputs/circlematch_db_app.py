@@ -3334,7 +3334,10 @@ def base_url():
 
 
 def robots_txt():
-    lines = [
+    lines = []
+    for agent in delivery.TRAINING_BOTS:
+        lines.extend((f"User-agent: {agent}", "Disallow: /", ""))
+    lines.extend([
         "User-agent: *",
         "Allow: /",
         "Disallow: /admin",
@@ -3347,7 +3350,7 @@ def robots_txt():
         "Disallow: /*?*status=",
         "Disallow: /*?*limit=",
         "Disallow: /*?*offset=",
-    ]
+    ])
     lines.append(f"Sitemap: {seo.public_origin(base_url())}/sitemap.xml")
     return ("\n".join(lines) + "\n").encode("utf-8")
 

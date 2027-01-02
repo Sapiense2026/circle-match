@@ -9,6 +9,7 @@ import re
 import threading
 import time
 from urllib.parse import parse_qsl, urlsplit
+from circlematch_region_traffic import RegionTraffic, WINDOW as REGION_WINDOW
 
 PUBLIC_LISTINGS = {'/', '/events', '/venues', '/circles', '/social', '/social/circles',
                    '/sports', '/social/sports', '/regions', '/guides'}
@@ -30,7 +31,8 @@ SEARCH_CRAWLER_REQUESTS_PER_DAY = 600
 SEARCH_CRAWLER_BODY_BYTES_PER_DAY = 20 * 1024 * 1024
 GUARD_DECISIONS = {'not_target', 'exempt_cookie', 'exempt_authorization',
                    'protected_search', 'protected_service', 'user_preview',
-                   'limited_allowed', 'limited_denied', 'training_denied'}
+                   'limited_allowed', 'limited_denied', 'training_denied',
+                   'region_sequence_denied', 'region_seo_denied'}
 DELIVERY_ENCODINGS = {'identity', 'gzip', 'other'}
 LIMIT_REASONS = {'none', 'minute', 'daily', 'family'}
 COMPRESSIBLE_TYPES = {'text/html', 'text/css', 'text/javascript', 'application/javascript',
@@ -346,6 +348,7 @@ class _MeteredWriter:
 
 
 STATS = DeliveryStats()
+REGION_TRAFFIC = RegionTraffic()
 LIMITER = CatalogLimiter()
 CRAWLER_LIMITER = CatalogLimiter(limits=(CRAWLER_REQUESTS_PER_MINUTE,) * 2)
 CRAWLER_DAILY_BUDGET = CrawlerDailyBudget()
@@ -485,6 +488,22 @@ class DeliveryMixin:
         if not limited_path:
             self._delivery_guard = 'not_target'
             return True
+        if path == '/' and listing_policy(self.path)[0] == 'db_map':
+            try:
+                decision = REGION_TRAFFIC.check(self.path, self.headers, self.observed_client(),
+                                                crawler_kind(agent))
+            except Exception:
+                decision = 'pass'  # A diagnostics failure must never break a search.
+            if decision in {'sequence', 'seo'}:
+                self._delivery_guard = 'region_' + decision + '_denied'
+                self.send_response(429 if decision == 'sequence' else 403)
+                if decision == 'sequence':
+                    self.send_header('Retry-After', str(REGION_WINDOW))
+                self.send_header('Cache-Control', 'private, no-store')
+                self.send_header('CDN-Cache-Control', 'no-store')
+                self.send_header('Content-Length', '0')
+                self.end_headers()
+                return False
         if self.headers.get('Cookie'):
             self._delivery_guard = 'exempt_cookie'
             return True

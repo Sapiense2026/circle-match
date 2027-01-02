@@ -45,7 +45,7 @@ class SequenceTests(unittest.TestCase):
         for key in PROTECTED:
             for i in range(25):
                 self.assertEqual(self.check(target(i, True), **{key:'x'}), 'pass', key)
-        for agent in ('Googlebot/2.1', 'AdsBot-Google', 'Mozilla/5.0 GoogleOther',
+        for agent in ('Googlebot/2.1', 'AdsBot-Google', 'Mozilla/5.0 Google Pixel',
                       'Mozilla/5.0 Google-InspectionTool', 'bingbot', 'Applebot',
                       'OAI-SearchBot', 'ChatGPT-User', 'facebookexternalhit', 'Googlebot AhrefsBot'):
             for i in range(25):
@@ -59,6 +59,20 @@ class SequenceTests(unittest.TestCase):
             self.assertEqual(self.check(target(i % 4, i%3==0) + '&page='+str(i)), 'pass')
             self.assertEqual(self.check('/?tab=db&c_map=wards&sport='+str(i)), 'pass')
         self.assertEqual(len(next(iter(self.guard.clients.values()))[1]), 4)
+
+    def test_only_exact_googleother_product_on_unattended_requests(self):
+        agent = 'Mozilla/5.0 Chrome/137.0 Mobile Safari/537.36 (compatible; GoogleOther)'
+        self.assertEqual(self.check(target(0), agent=agent), 'googleother')
+        self.assertEqual(self.check(target(1), agent='GoogleOther/1.0'), 'googleother')
+        for suffix in ('-Image', '-Video', 'wise', ' Googlebot', ' Google-InspectionTool',
+                       ' AdsBot-Google', ' Mediapartners-Google'):
+            self.assertEqual(self.check(target(2), agent='Mozilla/5.0 GoogleOther'+suffix), 'pass')
+        for k in PROTECTED:
+            self.assertEqual(self.check(target(3), agent=agent, **{k:'1'}), 'pass')
+        self.t = 65
+        self.check(target(0))
+        self.assertEqual(self.reports[0]['counts']['denied_googleother'], 2)
+        self.assertNotIn('Chrome/', json.dumps(self.reports))
 
     def test_concurrent_and_capacity(self):
         with ThreadPoolExecutor(max_workers=8) as pool:
@@ -88,6 +102,33 @@ class SequenceTests(unittest.TestCase):
 
 class RegionHttpTests(IsolatedAppHttpCase):
     call = test_delivery.DeliveryTests.call
+
+    def test_googlebot_policy_separate_from_googleother_for_both_query_orders(self):
+        from re import escape, match
+        robots = self.app.robots_txt().decode()
+        group, = [g for g in robots.split('\n\n') if 'User-agent: GoogleOther\n' in g]
+        rest = robots.split('User-agent: *\n')[1]
+        rules = [line[10:] for line in group.splitlines() if line.startswith('Disallow: ')]
+        for r in rest.splitlines():
+            if r.startswith('Disallow: '):
+                self.assertIn(r[10:], rules)
+        self.assertNotIn('User-agent: Googlebot', robots)
+        self.assertNotIn('c_map=', rest)
+        self.assertNotIn('places=', rest)
+        restricted = [p for p in rules if 'tab=db' in p]
+        expressions = ['.*'.join(map(escape, p.split('*'))) for p in restricted]
+        with patch.dict(os.environ, {'RENDER':'true'}):
+            for path in (target(0), '/?places=A&tab=db', '/?tab=db&c_map=wards',
+                         '/?audience=social&c_map=wards&tab=db&sport=tennis'):
+                self.assertTrue(any(match(pattern, path) for pattern in expressions), path)
+                status, body, hdr = self.call(path, {'User-Agent':'Mozilla/5.0 (compatible; GoogleOther)'})
+                self.assertEqual((status,body), (403,b''))
+                self.assertIn('no-store', hdr['CDN-Cache-Control'])
+                self.assertEqual(self.call(path, {'User-Agent':'Mozilla/5.0 (compatible; Googlebot/2.1)'})[0], 200)
+            for path in ('/', '/circles', '/social/circles', '/venues', '/?tab=db',
+                         '/?tab=db&sport=tennis', '/robots.txt', '/sitemap.xml', '/healthz'):
+                self.assertFalse(any(match(pattern, path) for pattern in expressions), path)
+                self.assertEqual(self.call(path, {'User-Agent':'GoogleOther'})[0], 200)
 
     def test_real_routes_and_unshared_empty_denials(self):
         guard = RegionTraffic()

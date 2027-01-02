@@ -15,6 +15,10 @@ PROTECTED = ('Cookie', 'Authorization', 'Referer', 'Origin', 'If-None-Match',
              'X-Requested-With', 'Accept-Language', 'Purpose', 'Sec-Purpose')
 SEARCH = ('google', 'bing', 'applebot', 'duckduck', 'yahoo', 'yandex', 'baidu',
           'oai-searchbot', 'chatgpt-user', 'meta-webindexer')
+REGION_PRODUCTS = ('GoogleOther', 'AhrefsBot', 'SemrushBot', 'Bytespider', 'MJ12bot')
+GOOGLE_OTHER = re.compile(r'(?<![a-z0-9_-])googleother(?![a-z0-9_-])', re.ASCII)
+GOOGLE_SEARCH = ('googlebot', 'google-inspectiontool', 'adsbot-google',
+                 'mediapartners-google', 'google-site-verification', 'storebot-google')
 WINDOW = 300
 
 
@@ -66,7 +70,12 @@ class RegionTraffic:
         many = len(ordered) >= 2
         reordered = many and tuple(places) != ordered
         agent = headers.get('User-Agent', '').lower()
-        protected = any(headers.get(k) for k in PROTECTED) or any(k in agent for k in SEARCH)
+        navigation = any(headers.get(k) for k in PROTECTED)
+        protected = navigation or any(k in agent for k in SEARCH)
+        # GoogleOther is a separate product from Googlebot. Never infer
+        # product identity from mobile Chrome or from a bare Google token.
+        other = (kind in {'browser', 'other'} and GOOGLE_OTHER.search(agent)
+                 and not any(k in agent for k in GOOGLE_SEARCH))
         report = None
         result = 'pass'
         with self.lock:
@@ -79,8 +88,22 @@ class RegionTraffic:
                 self.reset(now)
             counts = self.counts
             counts['total'] += 1
+            if other:
+                counts['google_other'] += 1
+                if not navigation:
+                    result = 'googleother'
+            elif any(k in agent for k in GOOGLE_SEARCH):
+                counts['google_search_family'] += 1
             if kind == 'browser':
                 counts['browser'] += 1
+                if other:
+                    counts['browser_google_other'] += 1
+                elif 'google-inspectiontool' in agent:
+                    counts['inspection'] += 1
+                elif 'google' in agent:
+                    counts['other_google_string'] += 1
+                elif any(t in agent for t in SEARCH):
+                    counts['other_search_string'] += 1
                 counts['multi' if many else 'single' if ordered else 'map_only'] += 1
                 if len(ordered) >= 4:
                     counts['four_plus'] += 1

@@ -9,7 +9,7 @@ import re
 import threading
 import time
 from urllib.parse import parse_qsl, urlsplit
-from circlematch_region_traffic import RegionTraffic, WINDOW as REGION_WINDOW
+from circlematch_region_traffic import RegionTraffic, REGION_PRODUCTS, WINDOW as REGION_WINDOW
 
 PUBLIC_LISTINGS = {'/', '/events', '/venues', '/circles', '/social', '/social/circles',
                    '/sports', '/social/sports', '/regions', '/guides'}
@@ -32,7 +32,7 @@ SEARCH_CRAWLER_BODY_BYTES_PER_DAY = 20 * 1024 * 1024
 GUARD_DECISIONS = {'not_target', 'exempt_cookie', 'exempt_authorization',
                    'protected_search', 'protected_service', 'user_preview',
                    'limited_allowed', 'limited_denied', 'training_denied',
-                   'region_sequence_denied', 'region_seo_denied'}
+                   'region_sequence_denied', 'region_seo_denied', 'region_googleother_denied'}
 DELIVERY_ENCODINGS = {'identity', 'gzip', 'other'}
 LIMIT_REASONS = {'none', 'minute', 'daily', 'family'}
 COMPRESSIBLE_TYPES = {'text/html', 'text/css', 'text/javascript', 'application/javascript',
@@ -494,7 +494,7 @@ class DeliveryMixin:
                                                 crawler_kind(agent))
             except Exception:
                 decision = 'pass'  # A diagnostics failure must never break a search.
-            if decision in {'sequence', 'seo'}:
+            if decision in {'sequence', 'seo', 'googleother'}:
                 self._delivery_guard = 'region_' + decision + '_denied'
                 self.send_response(429 if decision == 'sequence' else 403)
                 if decision == 'sequence':

@@ -3337,8 +3337,7 @@ def robots_txt():
     lines = []
     for agent in delivery.TRAINING_BOTS:
         lines.extend((f"User-agent: {agent}", "Disallow: /", ""))
-    lines.extend([
-        "User-agent: *",
+    common = [
         "Allow: /",
         "Disallow: /admin",
         "Disallow: /api/",
@@ -3350,7 +3349,14 @@ def robots_txt():
         "Disallow: /*?*status=",
         "Disallow: /*?*limit=",
         "Disallow: /*?*offset=",
-    ])
+    ]
+    # Specific groups do not inherit the global group. Keep all shared
+    # exclusions and cover both orders of the directory query parameters.
+    lines.extend(f"User-agent: {agent}" for agent in delivery.REGION_PRODUCTS)
+    lines.extend(common)
+    for key in ('places', 'c_map'):
+        lines.extend((f"Disallow: /?*tab=db&*{key}=", f"Disallow: /?*{key}=*&tab=db"))
+    lines.extend(("", "User-agent: *", *common))
     lines.append(f"Sitemap: {seo.public_origin(base_url())}/sitemap.xml")
     return ("\n".join(lines) + "\n").encode("utf-8")
 
